@@ -35,23 +35,21 @@
 //
 //   posit<32,2>, CG on m x m grids:        plain           fma             quire
 //     m = 20, spread 1                     8.4e-7   48     8.4e-7   48     8.4e-7   48
-//     m = 20, spread 1e4                   3.0e-5  152     2.4e-5  120     1.8e-5  114
-//     m = 30, spread 1e4                   1.3e-2 4000     3.8e-5  232     3.4e-5   50
-//     m = 20, spread 3e4                   NaR     153     2.2e36  255     4.9e-5  150
-//     m = 30, spread 1e5                   NaR       5     2.2e36  124     2.5e-4  131
+//     m = 20, spread 1e4                   8.7e-7  155     9.0e-7  123     6.9e-7  117
+//     m = 20, spread 3e4                   9.2e-7   95     6.8e-7   97     9.0e-7   95
+//     m = 30, spread 1e5                   1.0e-6   20     9.5e-7   19     1.0e-6   17
 //
-//   Well scaled, posit behaves as float does. Badly scaled, the QUIRE MATTERS:
-//   at spread 3e4 and up (m = 20, 30; and m = 16 at 1e5) plain posit arithmetic
-//   turns NaR and fma saturates near maxpos, while the quire converges. The
-//   entries reach 4e10 at spread 1e5, so CG's inner products reach magnitudes
-//   where a posit<32,2> keeps only a few fraction bits; plain rounds each
-//   product there and fma each partial sum, and the quire neither. That is the
-//   tapered precision mtl5#586 asked about, and it is what float, with the same
-//   precision at every magnitude, never shows. In between (spread 1e3 - 1e4)
-//   the quire's residual is lowest or near it but the iteration counts do not
-//   order (m = 16, spread 1e3: plain 97, quire 126), so those rows assert only
-//   convergence. The posit true residuals stay above the 1e-6 tolerance even
-//   with the quire: the updates of x, in posit, set that limit.
+//   Well scaled, posit behaves as float does, and since MTL5 5.26.0 so does
+//   badly scaled CG. Before it, at spread 3e4 and up (m = 20, 30; and m = 16 at
+//   1e5) plain posit arithmetic turned NaR and fma saturated near maxpos, while
+//   the quire converged: the entries reach 4e10 at spread 1e5, and CG's step
+//   p^T A p reached magnitudes where a posit<32,2> keeps only a few fraction
+//   bits (measured then: m = 20, spread 3e4: NaR / 2.2e36 / 4.9e-5; m = 30,
+//   spread 1e5: NaR / 2.2e36 / 2.5e-4). MTL5's #959 (5.26.0) scales p by a power
+//   of two to keep p^T A p in range, which also keeps it where posit has full
+//   precision. Every configuration now converges on every system, so these rows
+//   assert convergence; the iteration counts do not order (m = 16, spread 1e3:
+//   plain 97, quire 126 before #959).
 //
 //   GMRES(20) on convection-diffusion: no ordering in either type.
 //
@@ -267,9 +265,6 @@ std::array<outcome, 4> gmres_row(const char* type) {
 
 bool converged(outcome o, double tol) { return o.residual < tol && o.iterations < max_iter; }
 
-/// Failed: a NaR/NaN or saturated iterate, or no convergence.
-bool failed(outcome o) { return !(o.residual < 1e-2); }
-
 // ---------------------------------------------------------------------------
 // [586:krylov]
 // ---------------------------------------------------------------------------
@@ -287,8 +282,8 @@ void krylov_float() {
     all_converge(gmres_row<float>("float"), "GMRES");
 }
 
-/// posit<32,2>: the quire matters once the entries leave posit's region of
-/// full precision.
+/// posit<32,2>: every configuration converges, from well to badly scaled
+/// (since MTL5's #959, which keeps CG's p^T A p in range).
 void krylov_posit() {
     using T = posit32;
     // Well scaled: every configuration converges, as in float.
@@ -306,16 +301,15 @@ void krylov_posit() {
     // posit updates of x leave.
     all_converge(cg_row<T>("posit32", 20, 1e3), 1e-4, "CG spread 1e3");
     all_converge(cg_row<T>("posit32", 20, 1e4), 1e-4, "CG spread 1e4");
-    // Badly scaled: the inner products reach magnitudes where posit<32,2> keeps
-    // only a few fraction bits. Plain arithmetic turns NaR, fma saturates near
-    // maxpos; the quire holds every product exactly and converges.
+    // Badly scaled: before MTL5's #959 (5.26.0) plain arithmetic turned NaR and
+    // fma saturated near maxpos here, and only the quire converged. #959 keeps
+    // CG's step p^T A p in range, where posit<32,2> has full precision, so every
+    // configuration converges.
     const std::pair<std::size_t, double> bad[] = {{20, 3e4}, {30, 3e4}, {16, 1e5}, {20, 1e5}, {30, 1e5}};
     for (auto [m, spread] : bad) {
         const auto o = cg_row<T>("posit32", m, spread);
         const std::string what = "CG m " + std::to_string(m) + " spread " + std::to_string(spread);
-        check(failed(o[0]), "[586:krylov] posit32 " + what + ": plain fails");
-        check(failed(o[1]), "[586:krylov] posit32 " + what + ": fma fails");
-        check(converged(o[3], 1e-3), "[586:krylov] posit32 " + what + ": quire converges");
+        all_converge(o, 1e-4, what);
     }
 }
 
