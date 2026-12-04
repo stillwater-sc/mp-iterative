@@ -42,6 +42,8 @@ const FILE_MAP = {
 // ── Link lookup ───────────────────────────────────────────────────
 
 function slugUrl(slug) {
+  // The site root has an empty slug: it maps to BASE/, not BASE//.
+  if (slug === '') return `${BASE}/`;
   return `${BASE}/${slug.endsWith('/') ? slug : slug + '/'}`;
 }
 

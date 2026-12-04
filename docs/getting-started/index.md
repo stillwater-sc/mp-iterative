@@ -33,8 +33,13 @@ with FetchContent.
 
 ## Use local MTL5 and Universal checkouts
 
+The `FETCHCONTENT_SOURCE_DIR_*` variables apply only on the FetchContent path,
+so an installed MTL5 or Universal found by `find_package` would take
+precedence. The two `DISABLE` flags make CMake use the checkouts:
+
 ```bash
 cmake -B build \
+  -DCMAKE_DISABLE_FIND_PACKAGE_MTL5=ON -DCMAKE_DISABLE_FIND_PACKAGE_universal=ON \
   -DFETCHCONTENT_SOURCE_DIR_MTL5=../mtl5 \
   -DFETCHCONTENT_SOURCE_DIR_UNIVERSAL=../universal
 ```
