@@ -1,0 +1,70 @@
+---
+title: Mixed-Precision Iterative Solvers
+description: Stationary and Krylov iterative solvers under custom arithmetic, composing MTL5 for linear algebra and Universal for parameterized number systems
+template: splash
+hero:
+  tagline: "Explore stationary and Krylov iterative solvers under custom arithmetic: half precision, posits, and the accumulators that go with them."
+  actions:
+    - text: Get Started
+      link: /mp-iterative/getting-started/installation/
+      icon: right-arrow
+      variant: primary
+    - text: View on GitHub
+      link: https://github.com/stillwater-sc/mp-iterative
+      icon: external
+---
+
+import { Card, CardGrid } from '@astrojs/starlight/components';
+
+## The Integration Layer
+
+mp-iterative composes two header-only libraries:
+[MTL5](https://github.com/stillwater-sc/mtl5) for linear algebra and
+[Universal](https://github.com/stillwater-sc/universal) for parameterized number
+systems. MTL5 deliberately has **no dependency on Universal**: it is the general
+linear-algebra layer. mp-iterative is the integration layer where MTL5's
+algorithms meet Universal's number types.
+
+## Number Type and Accumulator
+
+Each solver is run with the number type as one template parameter and the
+accumulation strategy for its row sums and dot products as another:
+
+- **naive**: accumulate in the value type itself;
+- **fma**: fused multiply-add, one rounding per term;
+- **quire**: exact super-accumulation, a single rounding at the end.
+
+The [stationary methods study](/mp-iterative/stationary/characterization/)
+measures when each of the two is the lever: on a tridiagonal operator the number
+system dominates and the accumulator does nothing, while as the stencil widens
+the quire separates from naive and FMA.
+
+<CardGrid>
+  <Card title="Stationary Methods" icon="setting">
+    Jacobi, Gauss-Seidel and SOR, with demos that tabulate the residual per number type and accumulator strategy.
+  </Card>
+  <Card title="Krylov Methods" icon="puzzle">
+    CG, BiCGSTAB, GMRES and more, tested with quire accumulation.
+  </Card>
+  <Card title="Benchmarking Harness" icon="bars">
+    Forward and backward error, convergence rate against the analytic spectral radius, and the stagnation floor.
+  </Card>
+  <Card title="Real Operators" icon="document">
+    Poisson operators in 1D/2D/3D, and SPD matrices from the SuiteSparse collection in Matrix Market format.
+  </Card>
+</CardGrid>
+
+## Repository at a Glance
+
+The repo is organized by iterative-method category: stationary methods, Krylov
+subspace methods, and multigrid. Three parallel trees serve different purposes:
+`tests/` answer "does it work", `applications/` demonstrate, `benchmarks/`
+*measure*.
+
+| Directory | What it provides |
+|-----------|------------------|
+| **applications/** | `jacobi_precision`, `gauss_seidel_precision`, `sor_precision`, `cg_precision`: residual per number type x accumulator strategy |
+| **benchmarks/** | `benchmark_jacobi`, `benchmark_gauss_seidel`, `benchmark_sor`: CSV sweeps |
+| **include/sw/mp_iterative/** | accumulator-strategy capability gating, and the benchmarking harness (problems, matrix source, reference solve, metrics, runner) |
+| **tests/** | stationary and Krylov solvers with quire accumulation, and the harness unit tests |
+| **scripts/** | `fetch_matrices.sh`: SPD matrices from SuiteSparse into `data/` (not committed) |
