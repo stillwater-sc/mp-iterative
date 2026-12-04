@@ -1,7 +1,4 @@
----
-title: Quick Start
-description: Run the precision demos and benchmarks, and solve a system with a posit and its quire
----
+# Quick Start
 
 This guide walks through the core workflow: run the precision demos, run a
 benchmark sweep, and write a solve of your own with a Universal number type and
@@ -37,7 +34,7 @@ scripts/fetch_matrices.sh
 ./build/benchmarks/stationary/benchmark_gauss_seidel --matrix data/gr_30_30/gr_30_30.mtx
 ```
 
-The [stationary methods characterization](/mp-iterative/stationary/characterization/)
+The [stationary methods characterization](../benchmarks-stationary.md)
 describes what the drivers measure and reports the results.
 
 ## Solve with a posit and its quire

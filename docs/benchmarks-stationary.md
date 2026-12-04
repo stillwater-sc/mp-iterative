@@ -17,9 +17,9 @@ are long enough.
 
 For every (method × number type × accumulator strategy) the harness reports:
 
-- **Forward relative error** `‖x − x_ref‖₂ / ‖x_ref‖₂` — distance to the true
-  solution (`x_ref` from a tight `double` CG solve).
-- **Backward error** — residual `‖Ax − b‖` in the 2- and ∞-norms.
+- **Forward relative error** $\|x - x_{ref}\|_2 / \|x_{ref}\|_2$ — distance to the true
+  solution ($x_{ref}$ from a tight `double` CG solve).
+- **Backward error** — residual $\|Ax - b\|$ in the 2- and ∞-norms.
 - **Convergence rate** — empirical geometric mean of the per-sweep residual
   reduction, next to the theoretical spectral radius of the iteration matrix.
 - **Stagnation floor** — the best residual reached before the low-precision
@@ -50,9 +50,9 @@ validates the measurement pipeline end to end:
 
 | method | empirical rate (double) | theoretical rate |
 |--------|-------------------------|------------------|
-| Jacobi | 0.99791 | 0.99795 (`cos(π/(n+1))`) |
-| Gauss-Seidel | 0.99587 | 0.99590 (`ρ_J²`) |
-| SOR @ ω_opt | 0.8942 | 0.8796 (`ω_opt − 1`) |
+| Jacobi | 0.99791 | 0.99795 ($\cos(\pi/(n+1))$) |
+| Gauss-Seidel | 0.99587 | 0.99590 ($\rho_J^2$) |
+| SOR @ ω_opt | 0.8942 | 0.8796 ($\omega_{opt} - 1$) |
 
 SOR at the optimum is the only configuration that reaches the `1e-6` tolerance
 within budget (**159 sweeps** in `double`); Jacobi and GS on this deliberately
