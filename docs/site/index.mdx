@@ -1,0 +1,64 @@
+---
+title: mp-iterative — Mixed-Precision Iterative Methods
+description: Stationary and Krylov iterative solvers under custom arithmetic, composing MTL5 for linear algebra and Universal for parameterized number systems.
+template: splash
+# Copied verbatim to the site root, so the global editLink would point at docs/index.mdx.
+editUrl: https://github.com/stillwater-sc/mp-iterative/edit/main/docs/site/index.mdx
+hero:
+  tagline: >
+    mp-iterative composes MTL5 for linear algebra and Universal for
+    parameterized number systems to explore stationary and Krylov iterative
+    solvers under custom arithmetic (half precision, posits, ...).
+  actions:
+    - text: Read the stationary study
+      link: /mp-iterative/studies/stationary/
+      icon: right-arrow
+      variant: primary
+    - text: Get Started
+      link: /mp-iterative/getting-started/
+      icon: open-book
+    - text: View on GitHub
+      link: https://github.com/stillwater-sc/mp-iterative
+      icon: external
+---
+
+import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
+
+<CardGrid stagger>
+  <Card title="The integration layer" icon="puzzle">
+    [MTL5](https://stillwater-sc.github.io/mtl5/) is the general linear-algebra
+    layer and deliberately has no dependency on Universal. mp-iterative is where
+    MTL5's algorithms meet
+    [Universal](https://stillwater-sc.github.io/universal/)'s number types.
+  </Card>
+  <Card title="Accumulator strategies" icon="setting">
+    Each solver runs per number type under a naive, FMA or quire (exact dot
+    product) accumulator, with capability gating for the types that support
+    each strategy.
+  </Card>
+  <Card title="Benchmarking harness" icon="approve-check">
+    Forward and backward error, convergence rate against the analytic spectral
+    radius, and the stagnation floor, on Poisson operators in 1D/2D/3D and on
+    SPD matrices from the SuiteSparse collection.
+  </Card>
+  <Card title="Organized by method" icon="list-format">
+    Stationary methods (Jacobi, Gauss-Seidel, SOR), Krylov subspace methods
+    (CG, BiCGSTAB, GMRES, ...) and multigrid. `tests/` answer "does it work",
+    `applications/` demonstrate, `benchmarks/` measure.
+  </Card>
+</CardGrid>
+
+## Studies
+
+<CardGrid>
+  <LinkCard
+    title="Stationary methods: first mixed-precision characterization"
+    description="Jacobi, Gauss-Seidel and SOR across a value-type ladder and the naive/FMA/quire accumulators, on 1D/2D/3D Poisson and SuiteSparse operators."
+    href="/mp-iterative/studies/stationary/"
+  />
+  <LinkCard
+    title="Roadmap"
+    description="Milestones, from the bootstrapped composition layer to the mixed-precision studies."
+    href="/mp-iterative/roadmap/"
+  />
+</CardGrid>

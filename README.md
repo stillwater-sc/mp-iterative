@@ -1,6 +1,7 @@
 # mp-iterative
 
 [![CMake](https://github.com/stillwater-sc/mp-iterative/actions/workflows/cmake.yml/badge.svg)](https://github.com/stillwater-sc/mp-iterative/actions/workflows/cmake.yml)
+[![Documentation](https://github.com/stillwater-sc/mp-iterative/actions/workflows/docs.yml/badge.svg)](https://stillwater-sc.github.io/mp-iterative/)
 
 **Mixed-precision iterative methods.** mp-iterative composes two header-only
 libraries — [MTL5](https://github.com/stillwater-sc/mtl5) for linear algebra and
@@ -11,6 +12,9 @@ arithmetic (half precision, posits, ...).
 MTL5 deliberately has **no dependency on Universal**: it is the general
 linear-algebra layer. mp-iterative is the integration layer where MTL5's
 algorithms meet Universal's number types.
+
+The documentation is published at
+**[stillwater-sc.github.io/mp-iterative](https://stillwater-sc.github.io/mp-iterative/)**.
 
 ## Build
 
