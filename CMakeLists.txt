@@ -23,6 +23,8 @@ add_library(sw::mp_iterative ALIAS ${PROJECT_NAME})
 
 target_compile_features(${PROJECT_NAME} INTERFACE cxx_std_20)
 
+# Defines CMAKE_INSTALL_INCLUDEDIR, which the INSTALL_INTERFACE below needs.
+include(GNUInstallDirs)
 target_include_directories(${PROJECT_NAME} INTERFACE
 	$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
 	$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
@@ -38,10 +40,16 @@ target_include_directories(${PROJECT_NAME} INTERFACE
 #   -DFETCHCONTENT_SOURCE_DIR_MTL5=/path/to/mtl5
 include(FetchContent)
 
+# Whether each dependency came from an installed package, for the
+# find_dependency() calls in cmake/mp_iterativeConfig.cmake.in.
+set(MPITERATIVE_DEPENDS_ON_UNIVERSAL_PACKAGE FALSE)
+set(MPITERATIVE_DEPENDS_ON_MTL5_PACKAGE FALSE)
+
 # Universal number arithmetic library (header-only)
 find_package(universal CONFIG QUIET)
 if(universal_FOUND)
 	target_link_libraries(${PROJECT_NAME} INTERFACE universal::universal)
+	set(MPITERATIVE_DEPENDS_ON_UNIVERSAL_PACKAGE TRUE)
 	message(STATUS "Found Universal via find_package")
 else()
 	message(STATUS "Universal not found via find_package, fetching headers from GitHub")
@@ -70,9 +78,11 @@ endif()
 # badly scaled, which needs mtl5#959 (5.26.0), and CG with a quire accumulator
 # compiles again with mtl5#1009 (5.27.0). An older installed MTL5 is passed
 # over (the call is QUIET) and MTL5 main is fetched below instead.
+# cmake/mp_iterativeConfig.cmake.in repeats this minimum in its find_dependency().
 find_package(MTL5 5.27 CONFIG QUIET)
 if(MTL5_FOUND)
 	target_link_libraries(${PROJECT_NAME} INTERFACE MTL5::mtl5)
+	set(MPITERATIVE_DEPENDS_ON_MTL5_PACKAGE TRUE)
 	message(STATUS "Found MTL5 via find_package")
 else()
 	message(STATUS "MTL5 not found via find_package, fetching headers from GitHub")
@@ -122,8 +132,6 @@ endif()
 
 ####
 # Install
-include(GNUInstallDirs)
-
 install(TARGETS ${PROJECT_NAME} EXPORT mp_iterativeTargets)
 
 install(DIRECTORY include/
