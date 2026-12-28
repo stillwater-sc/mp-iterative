@@ -13,6 +13,7 @@
 //   solvers       Jacobi, Gauss-Seidel, SOR, steepest descent and CG
 //   accumulators  naive, FMA and quire, separately in A x and in the dots
 //   cost          run time predicted by the cost model, and measured
+//   precond       IC(0) stored in one precision and applied in another
 #include <algorithm>
 #include <cerrno>
 #include <cmath>
@@ -22,6 +23,8 @@
 #include <exception>
 #include <fstream>
 #include <map>
+#include <memory>
+#include <optional>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -51,6 +54,12 @@ problem    --grid 48            cells per side
            --fins 5
 solve      --solver cg          cg, sd (steepest descent), sor, jacobi
            --precond jacobi     none, jacobi, ic0 (cg and sd)
+           --ic0-store double   the type that holds the factor of ic0, and
+           --ic0-work double    the type that applies it: also posit<4,0>, posit<5,1>,
+                                posit<6,1>, posit<8,1>, posit<8,2>, posit<12,2>,
+                                posit<16,2>, posit<20,2>, posit<24,2>, cfloat<8,4>,
+                                cfloat<16,5>, cfloat<24,8>, takum<16>, takum<24>
+           --ic0-scaled yes     factor the matrix scaled to a diagonal near 1, or no
            --omega 1            of sor; 1 is Gauss-Seidel
            --type double        double, float, cfloat<40,8>, cfloat<48,11>,
                                 posit<32,2>, posit<40,2>, posit<48,2>, posit<56,2>,
@@ -60,9 +69,10 @@ solve      --solver cg          cg, sd (steepest descent), sor, jacobi
            --rtol 1e-8          relative residual to stop at
            --max-iterations 5000
 output     --trace FILE         CSV, one row per iteration
-           --study NAME         order, contrast, solvers, accumulators, cost; the types
-                                of contrast, accumulators and cost, and the grids and
-                                accumulators of cost, can be narrowed to the one given
+           --study NAME         order, contrast, solvers, accumulators, cost, precond;
+                                the types of contrast, accumulators and cost, the grids
+                                and accumulators of cost, and the --ic0 options of
+                                precond can be narrowed to the one given
 )";
 
 /// Command line: --name value pairs, each name known and given once.
@@ -104,7 +114,7 @@ private:
     std::map<std::string, std::string> values_{
         {"--grid", ""}, {"--k-die", "150"}, {"--k-interface", "5"}, {"--k-sink", "400"}, {"--k-air", "0.026"},
         {"--power", "1e4"}, {"--width", "1"}, {"--fins", "5"}, {"--solver", "cg"}, {"--precond", "jacobi"},
-        {"--omega", "1"}, {"--type", ""}, {"--matvec", ""}, {"--dot", ""}, {"--rtol", "1e-8"},
+        {"--omega", "1"}, {"--type", ""}, {"--matvec", ""}, {"--dot", ""}, {"--ic0-store", ""}, {"--ic0-work", ""}, {"--ic0-scaled", ""}, {"--rtol", "1e-8"},
         {"--max-iterations", "5000"}, {"--trace", ""}, {"--study", ""}};
 };
 
@@ -122,6 +132,46 @@ auto with_type(const std::string& name, F f) {
     if (name == "posit<56,2>") return f.template operator()<posit<56, 2>>();
     if (name == "takum<48>") return f.template operator()<takum<48>>();
     throw std::invalid_argument("unknown type: " + name);
+}
+
+/// The same for the types of the stored and applied IC(0) factor.
+template <typename F>
+auto with_ic0_type(const std::string& name, F f) {
+    using namespace sw::universal;
+    if (name == "posit<4,0>") return f.template operator()<posit<4, 0>>();
+    if (name == "posit<5,1>") return f.template operator()<posit<5, 1>>();
+    if (name == "posit<6,1>") return f.template operator()<posit<6, 1>>();
+    if (name == "posit<8,1>") return f.template operator()<posit<8, 1>>();
+    if (name == "posit<8,2>") return f.template operator()<posit<8, 2>>();
+    if (name == "posit<12,2>") return f.template operator()<posit<12, 2>>();
+    if (name == "posit<16,2>") return f.template operator()<posit<16, 2>>();
+    if (name == "posit<20,2>") return f.template operator()<posit<20, 2>>();
+    if (name == "posit<24,2>") return f.template operator()<posit<24, 2>>();
+    if (name == "cfloat<8,4>") return f.template operator()<cfloat<8, 4, std::uint8_t, true>>();
+    if (name == "cfloat<16,5>") return f.template operator()<cfloat<16, 5, std::uint16_t, true>>();
+    if (name == "cfloat<24,8>") return f.template operator()<cfloat<24, 8, std::uint32_t, true>>();
+    if (name == "takum<16>") return f.template operator()<takum<16>>();
+    if (name == "takum<24>") return f.template operator()<takum<24>>();
+    return with_type(name, f);
+}
+
+/// Bits of the type called `name`: the first number in the angle brackets.
+int bits_of(const std::string& name) {
+    if (name == "double") return 64;
+    if (name == "float") return 32;
+    return std::stoi(name.substr(name.find('<') + 1));
+}
+
+std::shared_ptr<const opaque_precond> make_ic0(ic0_factor L, const std::string& store, const std::string& work) {
+    with_ic0_type(store, [&]<typename T>() { round_factor<T>(L); });
+    return with_ic0_type(work, [&]<typename T>() -> std::shared_ptr<const opaque_precond> { return std::make_shared<ic0_solver<T>>(L); });
+}
+
+/// --ic0-scaled: nothing when not given.
+std::optional<bool> yes_or_no(const std::string& s) {
+    if (s.empty()) return {};
+    if (s != "yes" && s != "no") throw std::invalid_argument("--ic0-scaled: yes or no, not " + s);
+    return s == "yes";
 }
 
 /// Universal's exact accumulator for the types that have one here.
@@ -318,6 +368,48 @@ void study_cost(const std::vector<std::size_t>& grids, const heat_sink_params& s
     }
 }
 
+// The factor is computed in double, rounded to the storage type, and applied in
+// the work type. Megabytes are the values the solve moves, without column
+// indices: the factor in the storage type, all else in the type of the solve.
+void study_precond(const std::size_t m, const application_problem& p, spd_options o, const std::string& type,
+                   const std::string& store, const std::string& work, std::optional<bool> scaled) {
+    const std::vector<std::string> stores = !store.empty() ? std::vector{store} : std::vector<std::string>{
+        "posit<4,0>", "posit<5,1>", "posit<6,1>", "posit<8,1>", "posit<8,2>", "cfloat<8,4>", "posit<12,2>", "double"};
+    const std::vector<std::string> works = !work.empty() ? std::vector{work} : std::vector<std::string>{
+        "posit<8,1>", "posit<12,2>", "posit<16,2>", "cfloat<16,5>", "takum<16>", "posit<20,2>", "posit<24,2>",
+        "cfloat<24,8>", "takum<24>", "float", "double"};
+    for (const auto& name : stores) with_ic0_type(name, []<typename T>() {});   // refuse an unknown name before the first solve
+    for (const auto& name : works) with_ic0_type(name, []<typename T>() {});
+    std::printf("grid,type,precond,store,work,scaled,iterations,residual,megabytes\n");
+    const auto row = [&](const char* pc, const std::string& s, const std::string& w, const char* yes, const spd_options& with, int pc_bits) {
+        const auto r = solve(p, with, type);
+        const double bytes = value_bytes_per_iteration(krylov_method::cg, 0, shape_of(p), with.pc, bits_of(type), pc_bits);
+        std::printf("%zu,\"%s\",%s,\"%s\",\"%s\",%s,%s,%.2e,%.2f\n", m, type.c_str(), pc, s.c_str(), w.c_str(), yes, iterations(r).c_str(),
+                    r.residual, 1e-6 * bytes * r.iterations);
+        std::fflush(stdout);
+    };
+    o.pc = precond::jacobi;
+    row("jacobi", type, type, "", o, bits_of(type));
+    o.pc = precond::ic0;
+    o.max_iterations = 5 * baseline_iterations(p, o);
+    row("ic0", type, type, "", o, bits_of(type));
+    for (const bool s : {true, false}) {
+        if (scaled && *scaled != s) continue;
+        const auto L = factor_ic0(p.A, s);
+        for (const auto& a : stores)
+            for (const auto& b : works) {
+                auto with = o;
+                try {
+                    with.own_precond = make_ic0(L, a, b);
+                } catch (const std::runtime_error&) {   // the diagonal does not fit the storage type
+                    std::printf("%zu,\"%s\",ic0,\"%s\",\"%s\",%s,no,,\n", m, type.c_str(), a.c_str(), b.c_str(), s ? "yes" : "no");
+                    continue;
+                }
+                row("ic0", a, b, s ? "yes" : "no", with, bits_of(a));
+            }
+    }
+}
+
 } // namespace
 
 int main(int argc, char* argv[]) try {
@@ -360,7 +452,15 @@ int main(int argc, char* argv[]) try {
     const auto p = heat_sink_2d(m, s);
     if (study == "solvers") return study_solvers(p, o), 0;
     if (study == "accumulators") return study_accumulators(p, o, only), 0;
+    const std::string &store = cl.text("--ic0-store"), &work = cl.text("--ic0-work");
+    const auto scaled = yes_or_no(cl.text("--ic0-scaled"));
+    if (study == "precond") return study_precond(m, p, o, type, store, work, scaled), 0;
     if (!study.empty()) throw std::invalid_argument("unknown study: " + study);
+
+    if (!store.empty() || !work.empty() || scaled) {
+        if (o.pc != precond::ic0) throw std::invalid_argument("the --ic0 options need --precond ic0");
+        o.own_precond = make_ic0(factor_ic0(p.A, scaled.value_or(true)), store.empty() ? "double" : store, work.empty() ? "double" : work);
+    }
 
     const auto reference = reference_solution(p);
     std::ofstream trace;

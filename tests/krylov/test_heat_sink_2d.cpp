@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <tuple>
@@ -194,6 +195,48 @@ void accumulators() {
     check(both.acc_mac == matvec.acc_mac + dot.acc_mac && none.acc_mac == 0, "together they cover both");
 }
 
+void stored_ic0() {
+    const auto p = heat_sink_2d(24);
+    using small = sw::universal::posit<8, 1>;
+    const auto run = [&]<typename Store, typename Work>(bool scaled) {
+        auto L = factor_ic0(p.A, scaled);
+        round_factor<Store>(L);
+        return solve_spd<double>(p, {.pc = precond::ic0, .own_precond = std::make_shared<ic0_solver<Work>>(L)});
+    };
+    // In double, MTL5's ic_0 to the last bit or two, scaled or not.
+    const auto mtl5 = solve_spd<double>(p, {.pc = precond::ic0}), jacobi = solve_spd<double>(p, {});
+    for (const bool scaled : {false, true}) {
+        const auto r = run.template operator()<double, double>(scaled);
+        double worst = 0;
+        for (std::size_t i = 0; i < p.n(); ++i) worst = std::max(worst, std::abs(r.x[i] / mtl5.x[i] - 1));
+        check(r.error_code == 0 && std::abs(r.iterations - mtl5.iterations) <= 1 && worst < 1e-7, "the stored IC(0) in double is MTL5's");
+    }
+    const auto stored = run.template operator()<small, double>(true), applied = run.template operator()<double, small>(true);
+    check(stored.error_code == 0 && stored.iterations <= 1.1 * mtl5.iterations,
+          "8 bits are enough to store the factor: " + std::to_string(stored.iterations) + " iterations, " + std::to_string(mtl5.iterations) + " in double");
+    check(applied.iterations > 1.3 * mtl5.iterations, "but not to apply it: " + std::to_string(applied.iterations));
+    check(mtl5.iterations < jacobi.iterations, "IC(0) beats the diagonal");
+
+    // A factor out of the storage type's range is refused; steepest descent takes one too.
+    auto L = factor_ic0(heat_sink_2d(8, heat_sink_params::uniform(1e100)).A, false);
+    bool out_of_range = false;
+    try { round_factor<float>(L); } catch (const std::runtime_error&) { out_of_range = true; }
+    check(out_of_range, "a diagonal out of the storage type's range is refused");
+    assembly indefinite(1, 1);
+    indefinite.add(0, 0, -1.0);
+    for (const bool scaled : {false, true}) {
+        bool thrown = false;
+        try { factor_ic0(indefinite, scaled); } catch (const std::runtime_error&) { thrown = true; }
+        check(thrown, "a negative pivot is refused");
+    }
+    const auto q = heat_sink_2d(8);
+    const auto sd = [&](std::shared_ptr<const opaque_precond> M) {
+        return solve_spd<double>(q, {.method = spd_method::steepest_descent, .pc = precond::ic0, .rtol = 1e-6, .max_iterations = 100000, .own_precond = M});
+    };
+    const int own = sd(std::make_shared<ic0_solver<double>>(factor_ic0(q.A, false))).iterations;
+    check(own < 100000 && std::abs(own - sd(nullptr).iterations) <= 1, "steepest descent uses it as well");
+}
+
 } // namespace
 
 int main() {
@@ -202,6 +245,7 @@ int main() {
     solvers();
     observer();
     accumulators();
+    stored_ic0();
     if (g_failures == 0) std::cout << "test_heat_sink_2d: PASS\n";
     return g_failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }

@@ -2,8 +2,8 @@
 
 ![How the solution takes shape](../img/applications/heat_sink_2d.png)
 
-**Solvers:** CG (with steepest descent, Jacobi and SOR as the foils). **Status:** the application runs, with all five of its studies. The
-preconditioner study and the animation are still to come, tracked in
+**Solvers:** CG (with steepest descent, Jacobi and SOR as the foils). **Status:** the application runs, with all six of its studies. The
+animation is still to come, tracked in
 [#54](https://github.com/stillwater-sc/mp-iterative/issues/54).
 
 ## What
@@ -144,13 +144,77 @@ goes straight into the residual. A fused multiply-add, one rounding per term in 
 For hardware that is good news: an exact sum of five terms needs fewer guard bits than one of any length. What it saves in
 area has not been measured. At 48 bits neither is needed on this problem.
 
+## How few bits does the preconditioner need?
+
+An incomplete Cholesky factorization, IC(0), keeps the Cholesky factor $L$ only where $A$ has entries. In double it takes CG from 338
+iterations to 102. For that it has to store a second matrix, and solve with $L$ and $L^T$ in every iteration. Both could be done in few
+bits, and they turn out to need very different numbers of them:
+
+![CG iterations against the bits used to store and to apply the IC(0) factor](../img/applications/heat_sink_2d_ic0.png)
+
+**Storing the factor takes 8 bits; applying it takes 24 to 32.** CG in double, to 1e-8, with $L$ computed in double and rounded to the storage type:
+
+| $L$ stored in | arithmetic in `posit<8,1>` | `posit<12,2>` | `posit<16,2>` | `posit<20,2>` | `posit<24,2>` | `float` | double |
+|---|---|---|---|---|---|---|---|
+| `posit<4,0>` | 298 | 175 | 164 | 159 | 140 | 139 | 137 |
+| `posit<5,1>` | 294 | 160 | 144 | 133 | 125 | 115 | 113 |
+| `posit<6,1>` | 324 | 182 | 158 | 154 | 127 | 127 | 125 |
+| `posit<8,1>` | 299 | 153 | 128 | 116 | 109 | 101 | **101** |
+| `posit<8,2>` | 295 | 143 | 122 | 119 | 101 | 101 | **101** |
+| `cfloat<8,4>` | 305 | 135 | 128 | 110 | 110 | 101 | **101** |
+| `posit<12,2>` | 315 | 150 | 123 | 121 | 112 | 102 | 102 |
+| double | 299 | 150 | 123 | 112 | 102 | 102 | 102 |
+
+- **A rounded factor is still a good preconditioner.** $\tilde L\tilde L^T$ is symmetric and positive definite whatever the rounding did to
+  $L$, and applied accurately it is the same operator in every iteration. That is all CG asks for. It never needed $\tilde L\tilde L^T$ to be exactly IC(0),
+  which is itself only a rough guess at $A$.
+- **Rounded arithmetic is another matter.** Now each application makes new errors, which depend on the residual it is given. The preconditioner is no
+  longer one fixed matrix, as CG assumes. In 8 bits hardly anything is left of the gain over the diagonal. Flexible CG, which allows the preconditioner to
+  change, did not win the iterations back in a prototype, except for some of them in 8 bits.
+- **At equal width the family matters little.** Applied in 16 bits, the factor in `posit<8,1>` takes 128 iterations with `posit<16,2>`, 132 with
+  `cfloat<16,5>` and 129 with `takum<16>`. In 24 bits it takes 109, 117 (`cfloat<24,8>`) and 109.
+
+**Scale first.** The entries of $A$ run from 0.026 to 2,000, and the small formats have their digits near 1. The table is for $SAS$, where $S$ holds the
+powers of two that bring the diagonal to between 1/2 and 2: exact, and one addition to the exponent per unknown. Without it, `posit<4,0>` and `posit<5,1>` fail
+as storage, `posit<8,1>` takes 118 iterations in place of 101, and no arithmetic in 8 bits gets there within five times double's iterations.
+
+On finer grids the picture gets sharper. Iterations to 1e-8:
+
+| preconditioner | 48² | 96² | 192² |
+|---|---|---|---|
+| diagonal | 338 | 680 | 1,418 |
+| IC(0) in double | 102 | 204 | 418 |
+| stored in `posit<8,1>`, applied in double | 101 | 204 | 412 |
+| stored in `posit<8,1>`, applied in `float` | 101 | 204 | 412 |
+| stored in `posit<8,1>`, applied in `posit<24,2>` | 109 | 205 | 413 |
+| stored in `posit<8,1>`, applied in `posit<16,2>` | 128 | 244 | 516 |
+| stored in `posit<8,1>`, applied in `posit<8,1>` | 299 | 918 | fails |
+| stored in `posit<5,1>`, applied in double | 113 | 201 | 382 |
+
+Five bits even beat double at 192². That is luck of the rounding, not a law: at 48² they lose. Applied in 8 bits, IC(0) is already worse
+than the diagonal at 96².
+
+What does it save? The values a whole solve moves at 192², without column indices:
+
+| solve | preconditioner | iterations | value traffic | relative |
+|---|---|---|---|---|
+| double | diagonal | 1,418 | 10.9 GB | 1 |
+| `posit<48,2>` | diagonal | 1,419 | 8.2 GB | 0.75 |
+| double | IC(0) in double | 418 | 3.7 GB | 0.34 |
+| `posit<48,2>` | IC(0) in `posit<48,2>` | 419 | 2.8 GB | 0.26 |
+| `posit<48,2>` | stored in `posit<8,1>`, applied in `posit<24,2>` | 414 | 2.4 GB | 0.22 |
+
+Most of the gain is IC(0) itself. Eight-bit storage takes another 15% off a solve in `posit<48,2>`, because the factor is only one of the things CG
+reads. And IC(0) has a cost this table does not show: each unknown in a triangular solve waits for its neighbours, while the diagonal
+preconditioner does them all at once.
+
 ## Mixed-precision opportunities
 
 - This is the clearest quire demonstration at 40 bits: `posit<40,2>` stalls at 5.8e-8 with ordinary accumulation, and with a quire it stops after 342 iterations at 1.25e-8, just above the tolerance.
 - At 48 bits both formats finish in double's iteration count on this grid, and `posit<48,2>` can go 20 times lower than `cfloat<48,11>`.
 
-Iterations when only a part of the solve is in low precision, against 338 for double
-throughout. "Fails" means not within five times that.
+Iterations when double computes the residuals around solves wholly in low precision, with the diagonal preconditioner, against
+338 for double throughout. "Fails" means not within five times that.
 
 | type | whole solve, refined in double |
 |---|---|
@@ -178,7 +242,8 @@ throughout. "Fails" means not within five times that.
 | `posit<32,2>` | 615 |
 | `float` | 588 |
 
-**Hardware candidate:** A 5-term fused dot product (or a small quire) in 40-bit posit feeding a 48-bit vector unit. The dot products can stay ordinary. See [hardware opportunities](hardware.md).
+**Hardware candidate:** A 5-term fused dot product (or a small quire) in 40-bit posit feeding a 48-bit vector unit. The dot products can stay ordinary.
+For the preconditioner, an 8-bit memory that feeds 24-bit arithmetic. See [hardware opportunities](hardware.md).
 
 ## What a run costs
 
@@ -229,9 +294,11 @@ $app --type "posit<40,2>" --matvec quire --trace history.csv    # every iterate'
 $app --k-interface 1 --fins 8 --grid 96                         # worse paste, more fins
 $app --study solvers                                            # also: order, contrast, accumulators, cost
 $app --study accumulators --type "posit<40,2>"                  # one type; all of them take minutes
+$app --precond ic0 --ic0-store "posit<8,1>" --ic0-work "posit<24,2>"
+$app --study precond                                            # half a minute; --ic0-store, --ic0-work narrow it
 $app --study cost --grid 96 --type "posit<48,2>"                # estimated and measured time
 $app --help
-scripts/plot_convergence.py build/ docs/img/applications/ heat_sink_2d    # the two convergence graphs
+scripts/plot_convergence.py build/ docs/img/applications/ heat_sink_2d    # the three graphs
 ```
 
 The probes compare more types:
@@ -249,6 +316,7 @@ export MTL5_NUM_THREADS=1
 - **More fins, or a poorer interface**: which cools the die more, and which changes the iteration count?
 - **SOR against the grid**: does the best $\omega$ stay at 1.95?
 - **The trace with a quire in $Ax$**: the residual of `posit<40,2>` stops lower. Does the error?
+- **IC(0) from 4 bits**: `--ic0-store "posit<4,0>"` still beats the diagonal more than twofold. What does it do with `--k-air 1e-4`?
 - **A 384² grid**: does `posit<48,2>` still reach 1e-8? Estimate the time first.
 
 Next: [2D recirculating flow: the nonsymmetric solver bake-off](double-glazing-2d.md)

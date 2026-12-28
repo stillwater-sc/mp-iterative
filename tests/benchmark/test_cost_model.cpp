@@ -119,6 +119,8 @@ int main() {
     // Traffic is proportional to the width of the values.
     const auto bytes = [&](double bits) { return value_bytes_per_iteration(krylov_method::cg, 0, shape_of(p), precond::ic0, bits); };
     check(std::abs(bytes(48) / bytes(64) - 0.75) < 1e-12, "value_bytes_per_iteration scales with the width");
+    check(value_bytes_per_iteration(krylov_method::cg, 0, shape_of(p), precond::ic0, 64, 8) == bytes(64) - 7 * shape_of(p).nnz,
+          "a preconditioner in 8 bits saves 7 bytes per stored value");
     // One CG iteration on A^T A: two products with their four vectors, the
     // shift, the identity preconditioner's copy, two dots and the vector updates.
     const auto scan = tomography_3d(8);
