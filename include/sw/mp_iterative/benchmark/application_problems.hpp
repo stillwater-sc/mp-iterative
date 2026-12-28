@@ -155,10 +155,11 @@ inline application_problem heat_sink_2d(std::size_t m, const heat_sink_params& s
     for (auto& v : p.b) v *= h * h;
     detail::for_each_face(g, [&](auto a, auto b, int) {
         const std::size_t r = g(a[0], a[1], a[2]), o = g(b[0], b[1], b[2]);
-        // Scaled by a power of two, which is exact, so that the product stays in range.
-        const int e = std::ilogb(std::max(k[r], k[o]));
-        const double kr = std::scalbn(k[r], -e), ko = std::scalbn(k[o], -e);
-        const double t = std::scalbn(2 * kr * ko / (kr + ko), e);
+        // 2 lo hi / (lo + hi), each scaled by its own power of two, which is exact:
+        // the product would leave the range of double for extreme conductivities.
+        const double lo = std::min(k[r], k[o]), hi = std::max(k[r], k[o]);
+        const int el = std::ilogb(lo), eh = std::ilogb(hi);
+        const double t = std::scalbn(2 * std::scalbn(lo, -el) * std::scalbn(hi, -eh) / (std::scalbn(lo, -eh) + std::scalbn(hi, -eh)), el);
         p.A.add(r, r, t); p.A.add(o, o, t); p.A.add(r, o, -t); p.A.add(o, r, -t);
     });
     for (std::size_t i = 0; i < m; ++i) p.A.add(g(i, m - 1, 0), g(i, m - 1, 0), 2 * k[g(i, m - 1, 0)]);
