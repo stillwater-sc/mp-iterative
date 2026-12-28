@@ -288,6 +288,15 @@ void study_cost(const std::vector<std::size_t>& grids, const heat_sink_params& s
     if (!matvec.empty() || !dot.empty()) sums = {{matvec.empty() ? "naive" : matvec, dot.empty() ? "naive" : dot}};
     const auto types = only.empty() ? std::vector<std::string>{"posit<40,2>", "cfloat<48,11>", "posit<48,2>", "takum<48>", "posit<56,2>"}
                                     : std::vector{only};
+    bool possible = false;
+    for (const auto& [a, d] : sums) {
+        for (const auto& name : {a, d}) {
+            if (name == "fma") throw std::invalid_argument("the cost model has no fused multiply-add");
+            if (name != "naive" && name != "quire") throw std::invalid_argument("unknown accumulation: " + name);
+        }
+        for (const auto& type : types) possible = possible || (has_accumulator(type, a) && has_accumulator(type, d));
+    }
+    if (!possible) throw std::invalid_argument("this type has no quire");
     std::printf("grid,unknowns,type,matvec,dot,double_iterations,iterations,residual,estimated_seconds,seconds,time_ratio\n");
     for (const std::size_t m : grids) {
         const auto p = heat_sink_2d(m, s);
@@ -297,7 +306,6 @@ void study_cost(const std::vector<std::size_t>& grids, const heat_sink_params& s
         for (const auto& type : types) {
             const auto rates = with_type(type, []<typename T>() { return calibrate<T, typename exact<T>::type>(); });
             for (const auto& [a, d] : sums) {
-                if (a == "fma" || d == "fma") throw std::invalid_argument("the cost model has no fused multiply-add");
                 if (!has_accumulator(type, a) || !has_accumulator(type, d)) continue;
                 const double each = predict_seconds(krylov_iteration_cost(krylov_method::cg, 0, shape_of(p), o.pc, a == "quire", d == "quire"), rates);
                 const auto r = solve(p, limited, type, a, d);
