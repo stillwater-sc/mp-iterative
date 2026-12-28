@@ -402,7 +402,7 @@ void study_precond(const std::size_t m, const application_problem& p, spd_option
                 auto with = o;
                 try {
                     with.own_precond = make_ic0(L, a, b);
-                } catch (const std::runtime_error&) {   // the diagonal does not fit the storage type
+                } catch (const std::runtime_error&) {   // the factor does not fit one of the types
                     std::printf("%zu,\"%s\",ic0,\"%s\",\"%s\",%s,no,,\n", m, type.c_str(), a.c_str(), b.c_str(), s ? "yes" : "no");
                     continue;
                 }

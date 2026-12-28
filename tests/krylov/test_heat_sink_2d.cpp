@@ -218,10 +218,23 @@ void stored_ic0() {
     check(mtl5.iterations < jacobi.iterations, "IC(0) beats the diagonal");
 
     // A factor out of the storage type's range is refused; steepest descent takes one too.
-    auto L = factor_ic0(heat_sink_2d(8, heat_sink_params::uniform(1e100)).A, false);
-    bool out_of_range = false;
-    try { round_factor<float>(L); } catch (const std::runtime_error&) { out_of_range = true; }
-    check(out_of_range, "a diagonal out of the storage type's range is refused");
+    const auto does_not_fit = [](const auto& f) {
+        try { f(); } catch (const std::runtime_error&) { return true; }
+        return false;
+    };
+    for (const double k : {1e100, 1e-120}) {
+        auto L = factor_ic0(heat_sink_2d(8, heat_sink_params::uniform(k)).A, false);
+        check(does_not_fit([&] { ic0_solver<float> M(L); }), "a diagonal out of the work type's range is refused");
+        check(does_not_fit([&] { round_factor<float>(L); }), "a diagonal out of the storage type's range is refused");
+    }
+    // The diagonal of this factor, 1 and 2^106, fits float; the entry 2^130 below it does not.
+    assembly steep(2, 2);
+    steep.add(0, 0, 1.0);
+    steep.add(0, 1, 0x1p130);
+    steep.add(1, 0, 0x1p130);
+    steep.add(1, 1, 0x1p260 + 0x1p212);
+    auto S = factor_ic0(steep, false);
+    check(does_not_fit([&] { ic0_solver<float> M(S); }) && does_not_fit([&] { round_factor<float>(S); }), "so is an entry below it");
     assembly indefinite(1, 1);
     indefinite.add(0, 0, -1.0);
     for (const bool scaled : {false, true}) {
@@ -233,8 +246,16 @@ void stored_ic0() {
     const auto sd = [&](std::shared_ptr<const opaque_precond> M) {
         return solve_spd<double>(q, {.method = spd_method::steepest_descent, .pc = precond::ic0, .rtol = 1e-6, .max_iterations = 100000, .own_precond = M});
     };
-    const int own = sd(std::make_shared<ic0_solver<double>>(factor_ic0(q.A, false))).iterations;
-    check(own < 100000 && std::abs(own - sd(nullptr).iterations) <= 1, "steepest descent uses it as well");
+    struct recorder final : opaque_precond {
+        explicit recorder(const ic0_factor& f) : M(f) {}
+        void solve(const std::vector<double>& r, std::vector<double>& z) const override { ++calls; M.solve(r, z); }
+        ic0_solver<double> M;
+        mutable int calls = 0;
+    };
+    const auto recorded = std::make_shared<recorder>(factor_ic0(q.A, false));
+    const auto own = sd(recorded), other = sd(nullptr);
+    check(own.error_code == 0 && other.error_code == 0 && std::abs(own.iterations - other.iterations) <= 1, "steepest descent converges with it");
+    check(recorded->calls == own.iterations, "and calls it once per iteration");
 }
 
 } // namespace
