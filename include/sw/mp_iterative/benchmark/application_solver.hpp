@@ -210,7 +210,7 @@ solve_outcome solve_application(const application_problem& p, krylov_method meth
         }
     };
     using clock = std::chrono::steady_clock;
-    clock::time_point start;
+    clock::time_point start, stop;
     if (p.normal_equations) {
         assembly t(p.A.num_cols(), p.A.num_rows());
         for (std::size_t i = 0; i < p.A.num_rows(); ++i)
@@ -218,12 +218,14 @@ solve_outcome solve_application(const application_problem& p, krylov_method meth
         const normal_operator<T, Accumulator> op(A, t.matrix<T>(), T(p.shift));
         start = clock::now();
         run(op);
+        stop = clock::now();
     } else {
         start = clock::now();
         run(A);
+        stop = clock::now();
     }
     solve_outcome out;
-    out.seconds = std::chrono::duration<double>(clock::now() - start).count();
+    out.seconds = std::chrono::duration<double>(stop - start).count();
     out.iterations = iter.iterations();
     out.error_code = iter.error_code();
     out.x.resize(n);

@@ -78,6 +78,7 @@ void check_method(const application_problem& p, krylov_method m, int param, prec
     compare(name + "add", model.add, is.add, total);
     compare(name + "mul", model.mul, is.mul, total);
     compare(name + "div", model.div, is.div, total);
+    compare(name + "sqrt", model.sqrt, is.sqrt, total);
     compare(name + "accumulated products", model.acc_mac, is.acc_mac, total);
     compare(name + "round-outs", model.acc_round, is.acc_round, total);
 }
@@ -118,6 +119,13 @@ int main() {
     // Traffic is proportional to the width of the values.
     const auto bytes = [&](double bits) { return value_bytes_per_iteration(krylov_method::cg, 0, shape_of(p), precond::ic0, bits); };
     check(std::abs(bytes(48) / bytes(64) - 0.75) < 1e-12, "value_bytes_per_iteration scales with the width");
+    // One CG iteration on A^T A: two products with their four vectors, the
+    // shift, the identity preconditioner's copy, two dots and the vector updates.
+    const auto scan = tomography_3d(8);
+    const double rows = static_cast<double>(scan.A.num_rows()), n = static_cast<double>(scan.n()), nnz = static_cast<double>(scan.A.nnz());
+    const double other = 2 * n + 4 * n + 3 * kernels_per_iteration(krylov_method::cg).vec_mul * n;
+    check(value_bytes_per_iteration(krylov_method::cg, 0, shape_of(scan), precond::none, 64) ==
+              8 * (2 * nnz + 2 * (rows + n) + 3 * n + other), "value_bytes_per_iteration counts both products of the normal equations");
 
     bool threw = false;
     try { kernels_per_iteration(krylov_method::gmres); } catch (const std::invalid_argument&) { threw = true; }

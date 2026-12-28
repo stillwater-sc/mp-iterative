@@ -160,7 +160,9 @@ inline double value_bytes_per_iteration(krylov_method m, int param, const proble
                                         precond pc, double bits) {
     const krylov_kernels k = kernels_per_iteration(m, param);
     const double pc_vals = pc == precond::none ? 0 : pc == precond::jacobi ? s.n : s.nnz;
-    const double values = k.matvecs * (s.nnz + 2 * s.n) + k.pc_applies * (pc_vals + 2 * s.n)
+    // A product reads one entry of a vector and writes one per row, an update touches three.
+    const double sums = s.row_sums > 0 ? s.row_sums : s.n;
+    const double values = k.matvecs * (s.nnz + 2 * sums + 3 * s.updates) + k.pc_applies * (pc_vals + 2 * s.n)
                         + 2 * k.dots * s.n + 3 * k.vec_mul * s.n;
     return values * bits / 8;
 }

@@ -16,8 +16,8 @@ the ten problems made of it, and when a logarithmic format is worth having.
 
 Each `lns` of 24 to 48 bits has the range of `float` or `double`, so it can be read against the
 `cfloat` of its width. Universal has an exact accumulator for the first three families only. There
-is none for the takums yet, and there can be none for `lns`: a product of two values is an
-irrational number, which no fixed-point accumulator holds exactly.
+is none for the takums yet, and there can be none for `lns`: apart from whole powers of two,
+its values and most of their products are irrational, and no fixed-point accumulator holds those exactly.
 
 ## Does the format reach 1e-8?
 

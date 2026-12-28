@@ -84,7 +84,9 @@ int main(int argc, char* argv[]) try {
     const auto met = [&](const solve_outcome& o) { return o.error_code == 0 && o.residual <= 1.5 * rtol; };
     std::printf("experiment,problem,type,converged,outer,iterations,double_iterations,residual\n");
     for (const auto& [name, make] : application_suite(scale, problem)) {
+        if (experiment == "scaling" && name != "semiconductor_3d") continue;
         const auto p = make();
+        if (experiment == "precond" && p.pc != precond::ic0 && p.pc != precond::ilu0) continue;
         const int base = double_iterations(p, rtol);
         for_each_low_precision([&]<typename T>(const char* type) {
             if (wanted("precond") && (p.pc == precond::ic0 || p.pc == precond::ilu0)) {

@@ -65,7 +65,7 @@ arithmetic rounding does two separate things, and it pays to keep them apart:
    floor about ten times on elasticity and stops the drift in the pressure projection. On
    Helmholtz it makes no consistent difference.
 5. **Preconditioners can be very short.** Twelve-bit posits cost 11 to 62% more iterations, 16-bit
-   formats at most 41%.
+   posits and floats at most 41%, 16-bit bounded posits and takums up to 47%.
 6. **Takums and bounded posits reach 1e-8 on all ten at 48 bits too.** They give up a factor of 2 to 8 in the
    floor against `posit<48,2>`, and in return lose far less when the units are badly chosen. Logarithmic formats match
    IEEE-style floats of their width; their place is a short preconditioner.
