@@ -80,8 +80,15 @@ void physics() {
         check(scaled_matrix, "a uniform conductivity only scales the matrix");
     }
 
+    // At a face between extremes the poor conductor decides: 2 lo.
+    const auto face = heat_sink_2d(20, {.k_die = 1e-200, .k_interface = 1e200});
+    check(std::abs(face.A.row(2 * 20).at(3 * 20) / -2e-200 - 1) < 1e-12, "a face keeps the poor conductor's 2 lo");
+
     check(refused([] { heat_sink_2d(8, {.k_air = 0}); }), "a zero conductivity is refused");
     check(refused([] { heat_sink_2d(8, {.width = -1}); }), "a negative width is refused");
+    check(refused([] { heat_sink_2d(8, heat_sink_params::uniform(1e308)); }), "a matrix out of range is refused");
+    check(refused([] { heat_sink_2d(8, {.power = 1e300, .width = 1e50}); }), "a right-hand side out of range is refused");
+    for (const double w : {1e200, 1e-200}) check(refused([&] { heat_sink_2d(8, {.width = w}); }), "an area out of range is refused");
     check(refused([] { heat_sink_2d(8, {.fins = 0}); }), "no fins are refused");
 }
 

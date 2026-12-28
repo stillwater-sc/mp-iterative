@@ -21,6 +21,7 @@
 #include <exception>
 #include <fstream>
 #include <map>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
@@ -67,11 +68,13 @@ output     --trace FILE         CSV, one row per iteration
 class options {
 public:
     options(int argc, char* argv[]) {
+        std::set<std::string> given;
         for (int i = 1; i < argc; i += 2) {
             const std::string key = argv[i];
             const auto it = values_.find(key);
             if (it == values_.end()) throw std::invalid_argument("unknown option: " + key);
             if (i + 1 == argc) throw std::invalid_argument(key + " needs a value");
+            if (!given.insert(key).second) throw std::invalid_argument(key + " is given twice");
             it->second = argv[i + 1];
         }
     }
@@ -185,6 +188,13 @@ limits solve_to_floor(const application_problem& p, spd_options o, int double_it
     return l;
 }
 
+/// Double's iterations to the tolerance, which set the limits of the other types.
+int baseline_iterations(const application_problem& p, const spd_options& o) {
+    const auto r = solve(p, o);
+    if (r.error_code != 0) throw std::runtime_error("double did not converge in " + std::to_string(r.iterations) + " iterations: raise --max-iterations");
+    return r.iterations;
+}
+
 /// The types a study covers: all, or the one asked for.
 std::vector<std::string> study_types(const std::string& only) {
     if (!only.empty()) return {only};
@@ -221,7 +231,7 @@ void study_contrast(std::size_t m, const spd_options& o, const std::string& only
     for (const double c : {1.0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6}) {
         const auto p = heat_sink_2d(m, heat_sink_params::with_contrast(c));
         const auto reference = reference_solution(p);
-        const int base = solve(p, o).iterations;
+        const int base = baseline_iterations(p, o);
         auto plain = o;
         plain.pc = precond::none;
         plain.max_iterations = 100000;
@@ -254,7 +264,7 @@ void study_solvers(const application_problem& p, spd_options o) {
 
 void study_accumulators(const application_problem& p, const spd_options& o, const std::string& only) {
     std::printf("type,matvec,dot,iterations,residual,floor_residual,seconds\n");
-    const int base = solve(p, o).iterations;
+    const int base = baseline_iterations(p, o);
     for (const auto& type : study_types(only))
         for (const char* matvec : {"naive", "fma", "quire"})
             for (const char* dot : {"naive", "fma", "quire"}) {

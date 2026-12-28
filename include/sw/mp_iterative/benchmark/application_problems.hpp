@@ -145,23 +145,28 @@ inline application_problem heat_sink_2d(std::size_t m, const heat_sink_params& s
             if (y < 0.15) c = s.k_die;
             else if (y < 0.20) c = s.k_interface;
             else if (y < 0.35) c = s.k_sink;                                // base
-            else if (static_cast<std::size_t>(x * (2.0 * s.fins)) % 2 == 0) c = s.k_sink;   // fins
+            else if (std::fmod(std::floor(x * (2.0 * s.fins)), 2) == 0) c = s.k_sink;   // fins
             k[g(i, j, 0)] = c;
             if (s.source) q[g(i, j, 0)] = s.source(x, y);
             else if ((j == 0 || y < 0.05) && ((x > 0.2 && x < 0.35) || (x > 0.6 && x < 0.7))) q[g(i, j, 0)] = s.power;
         }
     application_problem p{"heat_sink_2d", assembly(g.size(), g.size()), q, krylov_method::cg, 0, precond::jacobi};
     const double h = s.width / m;
+    if (!std::isnormal(h * h)) throw std::invalid_argument("heat sink: the area of a cell is out of range");
     for (auto& v : p.b) v *= h * h;
     detail::for_each_face(g, [&](auto a, auto b, int) {
         const std::size_t r = g(a[0], a[1], a[2]), o = g(b[0], b[1], b[2]);
-        // Scaled by a power of two, which is exact, so that the product stays in range.
-        const int e = std::ilogb(std::max(k[r], k[o]));
-        const double kr = std::scalbn(k[r], -e), ko = std::scalbn(k[o], -e);
-        const double t = std::scalbn(2 * kr * ko / (kr + ko), e);
+        // 2 lo hi / (lo + hi), each scaled by its own power of two, which is exact:
+        // the product would leave the range of double for extreme conductivities.
+        const double lo = std::min(k[r], k[o]), hi = std::max(k[r], k[o]);
+        const int el = std::ilogb(lo), eh = std::ilogb(hi);
+        const double t = std::scalbn(2 * std::scalbn(lo, -el) * std::scalbn(hi, -eh) / (std::scalbn(lo, -eh) + std::scalbn(hi, -eh)), el);
         p.A.add(r, r, t); p.A.add(o, o, t); p.A.add(r, o, -t); p.A.add(o, r, -t);
     });
     for (std::size_t i = 0; i < m; ++i) p.A.add(g(i, m - 1, 0), g(i, m - 1, 0), 2 * k[g(i, m - 1, 0)]);
+    for (std::size_t i = 0; i < p.n(); ++i)   // every off-diagonal is at most the diagonal
+        if (!std::isfinite(p.A.row(i).at(i)) || !std::isfinite(p.b[i]))
+            throw std::invalid_argument("heat sink: the system is out of range");
     p.grid = {m, m, 1};
     return p;
 }
