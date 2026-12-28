@@ -101,7 +101,9 @@ void round_factor(ic0_factor& L) {
 }
 
 /// z = S (L L^T)^-1 S r in T. S r is scaled by a power of two to a largest entry
-/// in [1, 2) and the result scaled back, so T needs precision but not range.
+/// in [1, 2) and the result scaled back, so with a scaled factor T needs
+/// precision but not range. An unscaled factor is applied as it is, on purpose:
+/// what a matrix far from 1 then does to T, overflow included, is T's to show.
 template <typename T>
 class ic0_solver final : public opaque_precond {
 public:

@@ -235,6 +235,15 @@ void stored_ic0() {
     steep.add(1, 1, 0x1p260 + 0x1p212);
     auto S = factor_ic0(steep, false);
     check(does_not_fit([&] { ic0_solver<float> M(S); }) && does_not_fit([&] { round_factor<float>(S); }), "so is an entry below it");
+    // Scaled, a matrix at the edge of double's range is no trouble: x = (32, -32).
+    assembly tiny(2, 2);
+    for (const std::size_t i : {0, 1}) {
+        tiny.add(i, i, 0x1p-1020);
+        tiny.add(i, 1 - i, 0x1p-1020 * 31 / 32);
+    }
+    std::vector<double> z(2);
+    ic0_solver<double>(factor_ic0(tiny, true)).solve({0x1p-1020, -0x1p-1020}, z);
+    check(std::abs(z[0] - 32) < 1e-12 && std::abs(z[1] + 32) < 1e-12, "the scaled factor does not need range");
     assembly indefinite(1, 1);
     indefinite.add(0, 0, -1.0);
     for (const bool scaled : {false, true}) {
