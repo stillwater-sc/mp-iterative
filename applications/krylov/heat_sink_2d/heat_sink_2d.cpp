@@ -12,6 +12,7 @@
 //   contrast      material contrast 1 to 1e6
 //   solvers       Jacobi, Gauss-Seidel, SOR, steepest descent and CG
 //   accumulators  naive, FMA and quire, separately in A x and in the dots
+//   cost          run time predicted by the cost model, and measured
 #include <algorithm>
 #include <cerrno>
 #include <cmath>
@@ -25,10 +26,12 @@
 #include <stdexcept>
 #include <string>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 #include <mtl/math/accumulator_traits.hpp>
 #include <sw/mp_iterative/accumulator_strategies.hpp>
+#include <sw/mp_iterative/benchmark/calibration.hpp>
 #include <sw/mp_iterative/benchmark/spd_solvers.hpp>
 #include <universal/number/cfloat/cfloat.hpp>
 #include <universal/number/posit/posit.hpp>
@@ -50,14 +53,16 @@ solve      --solver cg          cg, sd (steepest descent), sor, jacobi
            --precond jacobi     none, jacobi, ic0 (cg and sd)
            --omega 1            of sor; 1 is Gauss-Seidel
            --type double        double, float, cfloat<40,8>, cfloat<48,11>,
-                                posit<32,2>, posit<40,2>, posit<48,2>, takum<48>
+                                posit<32,2>, posit<40,2>, posit<48,2>, posit<56,2>,
+                                takum<48>
            --matvec naive       naive, fma, quire: how A x is summed
            --dot naive          the same for the dot products
            --rtol 1e-8          relative residual to stop at
            --max-iterations 5000
 output     --trace FILE         CSV, one row per iteration
-           --study NAME         order, contrast, solvers, accumulators; contrast and
-                                accumulators cover all types, or the one in --type
+           --study NAME         order, contrast, solvers, accumulators, cost; the types
+                                of contrast, accumulators and cost, and the grids and
+                                accumulators of cost, can be narrowed to the one given
 )";
 
 /// Command line: --name value pairs, each name known and given once.
@@ -75,8 +80,13 @@ public:
         }
     }
     const std::string& text(const std::string& key) const { return values_.at(key); }
-    double number(const std::string& key) const {
-        const std::string& s = text(key);
+    /// For the options a study can narrow: empty when not given.
+    std::string text(const std::string& key, const std::string& otherwise) const {
+        return text(key).empty() ? otherwise : text(key);
+    }
+    double number(const std::string& key) const { return number(key, ""); }
+    double number(const std::string& key, const std::string& otherwise) const {
+        const std::string s = text(key, otherwise);
         char* end = nullptr;
         errno = 0;
         const double v = std::strtod(s.c_str(), &end);
@@ -84,17 +94,17 @@ public:
         if (s.empty() || *end != '\0' || !std::isfinite(v)) throw std::invalid_argument(key + ": not a number: " + s);
         return v;
     }
-    int count(const std::string& key, int limit) const {
-        const double v = number(key);
+    int count(const std::string& key, int limit, const std::string& otherwise = "") const {
+        const double v = number(key, otherwise);
         if (v < 1 || v > limit || v != std::floor(v)) throw std::invalid_argument(key + ": must be a whole number from 1 to " + std::to_string(limit));
         return static_cast<int>(v);
     }
 
 private:
     std::map<std::string, std::string> values_{
-        {"--grid", "48"}, {"--k-die", "150"}, {"--k-interface", "5"}, {"--k-sink", "400"}, {"--k-air", "0.026"},
+        {"--grid", ""}, {"--k-die", "150"}, {"--k-interface", "5"}, {"--k-sink", "400"}, {"--k-air", "0.026"},
         {"--power", "1e4"}, {"--width", "1"}, {"--fins", "5"}, {"--solver", "cg"}, {"--precond", "jacobi"},
-        {"--omega", "1"}, {"--type", ""}, {"--matvec", "naive"}, {"--dot", "naive"}, {"--rtol", "1e-8"},
+        {"--omega", "1"}, {"--type", ""}, {"--matvec", ""}, {"--dot", ""}, {"--rtol", "1e-8"},
         {"--max-iterations", "5000"}, {"--trace", ""}, {"--study", ""}};
 };
 
@@ -109,6 +119,7 @@ auto with_type(const std::string& name, F f) {
     if (name == "posit<32,2>") return f.template operator()<posit<32, 2>>();
     if (name == "posit<40,2>") return f.template operator()<posit<40, 2>>();
     if (name == "posit<48,2>") return f.template operator()<posit<48, 2>>();
+    if (name == "posit<56,2>") return f.template operator()<posit<56, 2>>();
     if (name == "takum<48>") return f.template operator()<takum<48>>();
     throw std::invalid_argument("unknown type: " + name);
 }
@@ -268,6 +279,45 @@ void study_accumulators(const application_problem& p, const spd_options& o, cons
             }
 }
 
+// The estimate uses only what is known beforehand: double's iteration count, the
+// operations of an iteration and the speed of the arithmetic, measured just now.
+// time_ratio compares equal iterations: measured time over the model's.
+void study_cost(const std::vector<std::size_t>& grids, const heat_sink_params& s, const spd_options& o, const std::string& only,
+                const std::string& matvec, const std::string& dot) {
+    std::vector<std::pair<std::string, std::string>> sums{{"naive", "naive"}, {"quire", "naive"}, {"quire", "quire"}};
+    if (!matvec.empty() || !dot.empty()) sums = {{matvec.empty() ? "naive" : matvec, dot.empty() ? "naive" : dot}};
+    const auto types = only.empty() ? std::vector<std::string>{"posit<40,2>", "cfloat<48,11>", "posit<48,2>", "takum<48>", "posit<56,2>"}
+                                    : std::vector{only};
+    bool possible = false;
+    for (const auto& [a, d] : sums) {
+        for (const auto& name : {a, d}) {
+            if (name == "fma") throw std::invalid_argument("the cost model has no fused multiply-add");
+            if (name != "naive" && name != "quire") throw std::invalid_argument("unknown accumulation: " + name);
+        }
+        for (const auto& type : types) possible = possible || (has_accumulator(type, a) && has_accumulator(type, d));
+    }
+    if (!possible) throw std::invalid_argument("this type has no quire");
+    std::printf("grid,unknowns,type,matvec,dot,double_iterations,iterations,residual,estimated_seconds,seconds,time_ratio\n");
+    for (const std::size_t m : grids) {
+        const auto p = heat_sink_2d(m, s);
+        const int base = baseline_iterations(p, o);
+        auto limited = o;
+        limited.max_iterations = 3 * base / 2;
+        for (const auto& type : types) {
+            const auto rates = with_type(type, []<typename T>() { return calibrate<T, typename exact<T>::type>(); });
+            for (const auto& [a, d] : sums) {
+                if (!has_accumulator(type, a) || !has_accumulator(type, d)) continue;
+                const double each = predict_seconds(krylov_iteration_cost(krylov_method::cg, 0, shape_of(p), o.pc, a == "quire", d == "quire"), rates);
+                const auto r = solve(p, limited, type, a, d);
+                std::printf("%zu,%zu,\"%s\",%s,%s,%d,%s,%.2e,%.3g,%.3g,%.2f\n", m, p.n(), type.c_str(), a.c_str(), d.c_str(),
+                            base, iterations(r).c_str(), r.residual, base * each, r.seconds,
+                            r.seconds / (r.iterations * each));
+                std::fflush(stdout);
+            }
+        }
+    }
+}
+
 } // namespace
 
 int main(int argc, char* argv[]) try {
@@ -284,7 +334,7 @@ int main(int argc, char* argv[]) try {
     s.power = cl.number("--power");
     s.width = cl.number("--width");
     s.fins = static_cast<std::size_t>(cl.count("--fins", 1000));
-    const auto m = static_cast<std::size_t>(cl.count("--grid", 2048));
+    const auto m = static_cast<std::size_t>(cl.count("--grid", 2048, "48"));
 
     spd_options o;
     o.method = spd_method_from(cl.text("--solver"));
@@ -297,11 +347,16 @@ int main(int argc, char* argv[]) try {
     o.rtol = cl.number("--rtol");
     o.max_iterations = cl.count("--max-iterations", 100000000);
 
-    const std::string only = cl.text("--type"), type = only.empty() ? "double" : only;
+    const std::string only = cl.text("--type"), type = cl.text("--type", "double");
+    const std::string matvec = cl.text("--matvec", "naive"), dot = cl.text("--dot", "naive");
     const std::string& study = cl.text("--study");
     if (!study.empty() && o.method != spd_method::cg) throw std::invalid_argument("the studies choose the solver: leave out --solver");
     if (study == "order") return study_order(), 0;
     if (study == "contrast") return study_contrast(m, o, only), 0;
+    if (study == "cost") {
+        const auto grids = cl.text("--grid").empty() ? std::vector<std::size_t>{48, 96, 192} : std::vector{m};
+        return study_cost(grids, s, o, only, cl.text("--matvec"), cl.text("--dot")), 0;
+    }
     const auto p = heat_sink_2d(m, s);
     if (study == "solvers") return study_solvers(p, o), 0;
     if (study == "accumulators") return study_accumulators(p, o, only), 0;
@@ -316,7 +371,7 @@ int main(int argc, char* argv[]) try {
     }
     std::vector<double> x(p.n());
     std::vector<long double> xl(p.n());
-    const auto r = solve(p, o, type, cl.text("--matvec"), cl.text("--dot"), [&](int k, const auto& iterate, double believed) {
+    const auto r = solve(p, o, type, matvec, dot, [&](int k, const auto& iterate, double believed) {
         if (!trace.is_open()) return;
         for (std::size_t i = 0; i < p.n(); ++i) xl[i] = x[i] = static_cast<double>(iterate(i));
         const double peak = *std::max_element(x.begin(), x.end());
@@ -333,7 +388,7 @@ int main(int argc, char* argv[]) try {
         if (r.x[i] > r.x[hot]) hot = i;
     std::printf("%zu x %zu cells, %zu unknowns, %zu matrix entries\n", m, m, p.n(), p.A.nnz());
     std::printf("%s in %s, A x %s, dots %s: %s after %d iterations, %.3f s\n", cl.text("--solver").c_str(), type.c_str(),
-                cl.text("--matvec").c_str(), cl.text("--dot").c_str(), r.error_code == 0 ? "converged" : "did not converge",
+                matvec.c_str(), dot.c_str(), r.error_code == 0 ? "converged" : "did not converge",
                 r.iterations, r.seconds);
     std::printf("relative residual %.2e, error against the reference %.2e\n", r.residual, forward_error(p, r.x, reference));
     std::printf("hottest cell %.4g K above ambient, at x = %.3f, y = %.3f of the width\n", r.x[hot], (hot % m + 0.5) / m,

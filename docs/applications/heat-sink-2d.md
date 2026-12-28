@@ -2,8 +2,8 @@
 
 ![How the solution takes shape](../img/applications/heat_sink_2d.png)
 
-**Solvers:** CG (with steepest descent, Jacobi and SOR as the foils). **Status:** the application runs, with four studies. The full-size
-precision sweep and the animation are still to come, tracked in
+**Solvers:** CG (with steepest descent, Jacobi and SOR as the foils). **Status:** the application runs, with all five of its studies. The
+preconditioner study and the animation are still to come, tracked in
 [#54](https://github.com/stillwater-sc/mp-iterative/issues/54).
 
 ## What
@@ -32,6 +32,10 @@ Here is what that is worth against the methods CG replaced, on the same $48^2$ g
 Steepest descent uses the same residual, the same preconditioner and the best step length, and is no better than
 Jacobi. What it lacks is memory: CG makes each direction conjugate to the earlier ones. SOR comes close only
 with the right $\omega$, and at $\omega=1.99$ it needs 1,950. CG has nothing to tune.
+
+![Error against iteration for CG, SOR, Gauss-Seidel, Jacobi and steepest descent](../img/applications/heat_sink_2d_solvers.png)
+
+Each line ends where the residual reaches 1e-8. The iteration axis is logarithmic: each step to the right is ten times the work.
 
 ## How the solution evolves
 
@@ -76,6 +80,22 @@ run and one of 2.5 times double's iterations.
 | `double` | 338 | 8.4e-09 | 2.9e-13 | 1.0e-13 |
 
 "n/a": Universal has no exact accumulator for that type. [Number formats](number-formats.md) compares the families.
+
+## Convergence, and where it stops
+
+![Error and residual against iteration for five number types](../img/applications/heat_sink_2d_precision.png)
+
+The same runs with a tolerance no type can reach, so that each goes on to the end of its precision.
+
+- **Low precision does not slow CG down here. It stops it.** All five types follow the same curve, and each leaves it
+  at its own floor. Fewer bits do not cost iterations; they cost the last digits.
+- **CG does not notice.** It never computes $b-Ax$ but updates its residual, and that one (dashed) goes on falling
+  long after the true one has stopped. In `float` CG believes in 1e-14 when the truth is 4e-4. A solver that trusts the updated residual reports
+  success. MTL5's CG computes the true residual when it seems to have converged, and restarts from it: those are the vertical
+  jumps.
+- **The error can be much smaller than the residual**, here by a factor of 8 to 22 at the end.
+
+The floors differ a little from the table's, because a run with another tolerance restarts at other iterations.
 
 ## Is it right?
 
@@ -127,7 +147,7 @@ area has not been measured. At 48 bits neither is needed on this problem.
 ## Mixed-precision opportunities
 
 - This is the clearest quire demonstration at 40 bits: `posit<40,2>` stalls at 5.8e-8 with ordinary accumulation, and with a quire it stops after 342 iterations at 1.25e-8, just above the tolerance.
-- At 48 bits both formats finish in double's iteration count, and `posit<48,2>` can go 20 times lower than `cfloat<48,11>`.
+- At 48 bits both formats finish in double's iteration count on this grid, and `posit<48,2>` can go 20 times lower than `cfloat<48,11>`.
 
 Iterations when only a part of the solve is in low precision, against 338 for double
 throughout. "Fails" means not within five times that.
@@ -162,14 +182,38 @@ throughout. "Fails" means not within five times that.
 
 ## What a run costs
 
-Predicted for one core of an i7-12700K at Universal's emulation speed, with double's iteration
-counts and 25% added for the model's known bias. See [the cost model](cost-model.md).
+Before a long run in an emulated type, estimate it: double's iteration count, times the operations of one iteration, times the
+speed of the arithmetic ([the cost model](cost-model.md)). `--study cost` does that and then runs the solve. On one core of
+an i7-12700K, to 1e-8:
 
-| unknowns | iterations | operations | `posit<32,2>` | `posit<48,2>` | `posit<48,2>` + quire |
-|---|---|---|---|---|---|
-| 2,304 | 338 | 17.8 M | 1 s | 1 s | 4 s |
-| 9,216 | 680 | 143.6 M | 9 s | 9 s | 29 s |
-| 36,864 | 1,418 | 1.2 G | 75 s | 74 s | 4 min |
+| grid | unknowns | type | iterations (double) | estimate | measured | measured, quire in $Ax$ |
+|---|---|---|---|---|---|---|
+| 48² | 2,304 | `posit<48,2>` | 338 (338) | 1.0 s | 1.1 s | 2.3 s |
+| 96² | 9,216 | `posit<48,2>` | 681 (680) | 7.7 s | 8.3 s | 18 s |
+| 192² | 36,864 | `posit<48,2>` | 1,419 (1,418) | 64 s | 68 s | 153 s |
+| 192² | 36,864 | `posit<56,2>` | 1,418 (1,418) | 69 s | 81 s | 176 s |
+| 192² | 36,864 | `takum<48>` | 1,420 (1,418) | 18 s | 25 s | n/a |
+
+Twice the grid is eight times the time: four times the unknowns and twice the iterations. Per iteration, posits with ordinary sums took 7 to 22%
+longer than the model says, and with a quire 1 to 13% less. `takum<48>` took 39 to 48% longer.
+
+## Does the answer hold on a finer grid?
+
+The floor rises with the grid, because $\|A\|\|x\|/\|b\|$ does. The final residual, with at most 1.5 times double's iterations; bold is at or below 1e-8:
+
+| type | 48² | 96² | 192² |
+|---|---|---|---|
+| `posit<40,2>` | 6.6e-8 | 1.9e-7 | 1.3e-6 |
+| `posit<40,2>`, quire in $Ax$ | 1.3e-8 | 3.8e-8 | 1.2e-7 |
+| `cfloat<48,11>` | **8.7e-9** | 2.3e-8 | 9.3e-8 |
+| `cfloat<48,11>`, quire in $Ax$ | **7.5e-9** | 1.3e-8 | 4.6e-8 |
+| `takum<48>` | **8.4e-9** | **7.1e-9** | **8.0e-9** |
+| `posit<48,2>` | **8.4e-9** | **7.1e-9** | **7.5e-9** |
+| `posit<56,2>` | **8.4e-9** | **9.7e-9** | **9.6e-9** |
+
+**This is where 48-bit posits and takums pull ahead of a 48-bit IEEE-style float.** On the small grid all three pass. Two refinements later
+`cfloat<48,11>` misses by a factor of nine, and not even a quire in $Ax$ saves it, while the tapered formats still finish in double's iteration
+count. They spend fewer bits on the exponent of numbers near 1, which leaves more for the digits. How much finer a grid 48 bits can take was not measured.
 
 ## Try it
 
@@ -183,9 +227,11 @@ app=./build/applications/krylov/heat_sink_2d/heat_sink_2d
 $app
 $app --type "posit<40,2>" --matvec quire --trace history.csv    # every iterate's residual and errors
 $app --k-interface 1 --fins 8 --grid 96                         # worse paste, more fins
-$app --study solvers                                            # also: order, contrast, accumulators
+$app --study solvers                                            # also: order, contrast, accumulators, cost
 $app --study accumulators --type "posit<40,2>"                  # one type; all of them take minutes
+$app --study cost --grid 96 --type "posit<48,2>"                # estimated and measured time
 $app --help
+scripts/plot_convergence.py $app docs/img/applications/          # the two convergence graphs
 ```
 
 The probes compare more types:
@@ -202,7 +248,7 @@ export MTL5_NUM_THREADS=1
 
 - **More fins, or a poorer interface**: which cools the die more, and which changes the iteration count?
 - **SOR against the grid**: does the best $\omega$ stay at 1.95?
-- **The trace of `float`**: where do the residual CG believes in and the true one part ways?
-- **Grid 48², 96², 192²**: cost model.
+- **The trace with a quire in $Ax$**: the residual of `posit<40,2>` stops lower. Does the error?
+- **A 384² grid**: does `posit<48,2>` still reach 1e-8? Estimate the time first.
 
 Next: [2D recirculating flow: the nonsymmetric solver bake-off](double-glazing-2d.md)
