@@ -369,8 +369,9 @@ void study_cost(const std::vector<std::size_t>& grids, const heat_sink_params& s
 }
 
 // The factor is computed in double, rounded to the storage type, and applied in
-// the work type. Megabytes are the values the solve moves, without column
-// indices: the factor in the storage type, all else in the type of the solve.
+// the work type. The megabytes are calculated, for a machine that reads the factor
+// in the storage type and all else in the type of the solve, without column
+// indices. The emulation itself unpacks the factor to the work type once.
 void study_precond(const std::size_t m, const application_problem& p, spd_options o, const std::string& type,
                    const std::string& store, const std::string& work, std::optional<bool> scaled) {
     const std::vector<std::string> stores = !store.empty() ? std::vector{store} : std::vector<std::string>{
@@ -380,7 +381,7 @@ void study_precond(const std::size_t m, const application_problem& p, spd_option
         "cfloat<24,8>", "takum<24>", "float", "double"};
     for (const auto& name : stores) with_ic0_type(name, []<typename T>() {});   // refuse an unknown name before the first solve
     for (const auto& name : works) with_ic0_type(name, []<typename T>() {});
-    std::printf("grid,type,precond,store,work,scaled,iterations,residual,megabytes\n");
+    std::printf("grid,type,precond,store,work,scaled,iterations,residual,model_megabytes\n");
     const auto row = [&](const char* pc, const std::string& s, const std::string& w, const char* yes, const spd_options& with, int pc_bits) {
         const auto r = solve(p, with, type);
         const double bytes = value_bytes_per_iteration(krylov_method::cg, 0, shape_of(p), with.pc, bits_of(type), pc_bits);

@@ -152,18 +152,19 @@ bits, and they turn out to need very different numbers of them:
 
 ![CG iterations against the bits used to store and to apply the IC(0) factor](../img/applications/heat_sink_2d_ic0.png)
 
-**Storing the factor takes 8 bits; applying it takes 24 to 32.** CG in double, to 1e-8, with $L$ computed in double and rounded to the storage type:
+**Storing the factor takes 8 bits; applying it takes 24 to 32.** CG in double, to 1e-8, with $L$ computed in double and rounded to the storage type (rows),
+and the triangular solves in the type of the column:
 
-| $L$ stored in | arithmetic in `posit<8,1>` | `posit<12,2>` | `posit<16,2>` | `posit<20,2>` | `posit<24,2>` | `float` | double |
-|---|---|---|---|---|---|---|---|
-| `posit<4,0>` | 298 | 175 | 164 | 159 | 140 | 139 | 137 |
-| `posit<5,1>` | 294 | 160 | 144 | 133 | 125 | 115 | 113 |
-| `posit<6,1>` | 324 | 182 | 158 | 154 | 127 | 127 | 125 |
-| `posit<8,1>` | 299 | 153 | 128 | 116 | 109 | 101 | **101** |
-| `posit<8,2>` | 295 | 143 | 122 | 119 | 101 | 101 | **101** |
-| `cfloat<8,4>` | 305 | 135 | 128 | 110 | 110 | 101 | **101** |
-| `posit<12,2>` | 315 | 150 | 123 | 121 | 112 | 102 | 102 |
-| double | 299 | 150 | 123 | 112 | 102 | 102 | 102 |
+| stored in | `posit<8,1>` | `posit<16,2>` | `posit<24,2>` | `float` | double |
+|---|---|---|---|---|---|
+| `posit<4,0>` | 298 | 164 | 140 | 139 | 137 |
+| `posit<5,1>` | 294 | 144 | 125 | 115 | 113 |
+| `posit<6,1>` | 324 | 158 | 127 | 127 | 125 |
+| `posit<8,1>` | 299 | 128 | 109 | 101 | **101** |
+| `posit<8,2>` | 295 | 122 | 101 | 101 | **101** |
+| `cfloat<8,4>` | 305 | 128 | 110 | 101 | **101** |
+| `posit<12,2>` | 315 | 123 | 112 | 102 | 102 |
+| double | 299 | 123 | 102 | 102 | 102 |
 
 - **A rounded factor is still a good preconditioner.** $\tilde L\tilde L^T$ is symmetric and positive definite whatever the rounding did to
   $L$, and applied accurately it is the same operator in every iteration. That is all CG asks for. It never needed $\tilde L\tilde L^T$ to be exactly IC(0),
@@ -194,7 +195,8 @@ On finer grids the picture gets sharper. Iterations to 1e-8:
 Five bits even beat double at 192². That is luck of the rounding, not a law: at 48² they lose. Applied in 8 bits, IC(0) is already worse
 than the diagonal at 96².
 
-What does it save? The values a whole solve moves at 192², without column indices:
+What would it save? The values a whole solve moves at 192², without column indices. This is calculated from the operation counts, for a machine that reads
+$L$ in its storage format; the emulation here unpacks it first:
 
 | solve | preconditioner | iterations | value traffic | relative |
 |---|---|---|---|---|

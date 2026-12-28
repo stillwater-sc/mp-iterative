@@ -7,8 +7,11 @@
 // ic_0<T> uses T for both. Here they are chosen apart:
 //
 //   auto L = factor_ic0(A, true);          // in double, on the scaled matrix
-//   round_factor<posit<8, 1>>(L);          // what the memory holds
+//   round_factor<posit<8, 1>>(L);          // the values that format can hold
 //   const ic0_solver<float> M(L);          // how it is applied
+//
+// This gives the numerical result of such a machine, not its memory traffic:
+// ic0_solver<T> holds the rounded values unpacked, in T.
 //
 // Scaled: the factor is that of S A S, with S the powers of two that bring the
 // diagonal to between 1/2 and 2, where small formats have their digits. In exact
