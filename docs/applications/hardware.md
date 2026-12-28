@@ -9,10 +9,15 @@ A preconditioned Krylov method uses numbers in four roles, and they need not sha
 
 | role | share of the work | what it needs | lowest that worked |
 |---|---|---|---|
-| preconditioner | up to half the products | a rough answer | `posit<12,2>` (3 of 3 problems) |
+| preconditioner | up to half the products | a rough answer | `posit<12,2>` (3 of 3 problems); stored apart, `posit<8,1>` (the heat sink) |
 | inner solve in a refinement loop | nearly everything | contraction by 100 per outer step | `posit<20,2>` (5 of 10), `posit<24,2>` (9 of 10) |
 | matrix and vectors of the outer solver | the rest | the tolerance the user wants | `posit<48,2>` (10 of 10 at 1e-8) |
 | accumulation of dots and rows | none of its own | no error growth with length | exact, where rows are long |
+
+The preconditioner's role splits once more. On the [heat sink](heat-sink-2d.md#how-few-bits-does-the-preconditioner-need), an IC(0) factor
+*stored* in 8 bits costs no iterations, if the matrix is first scaled by powers of two and the triangular solves run in `float`; in `posit<24,2>` they cost up to 7% more. *Applied* in 16 bits it
+costs a quarter more, and in 8 bits most of its gain. So the first thing to narrow is the memory, not the arithmetic. This was
+measured on one problem; the other three with IC(0) or ILU(0) are still to do.
 
 ## Data moved
 
@@ -85,5 +90,6 @@ the ten problems `posit<48,2>` reached a residual 20 to 120 times below `cfloat<
 - `es` other than 2. A larger exponent field trades precision for range, which the reservoir and
   the semiconductor may prefer.
 - Scaling. Choosing the unit of density, which scales the right-hand side and the solution, gained four
-  digits on the semiconductor. Equilibrating the matrix itself was not tried on any problem.
-- Size. All of this is at a few thousand unknowns.
+  digits on the semiconductor. Scaling the matrix to a diagonal near 1 was tried only inside
+  the heat sink's IC(0), where 8-bit storage needs it. For the system CG itself works on, it was not tried on any problem.
+- Size. Nearly all of this is at a few thousand unknowns; the heat sink goes to 36,864.

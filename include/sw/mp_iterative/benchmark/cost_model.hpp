@@ -165,16 +165,21 @@ inline double predict_seconds(const op_counts& c, const arithmetic_rates& r) {
 /// Bytes one iteration moves from memory for values: the matrix, the
 /// preconditioner and the vectors, at `bits` per value, with no cache reuse
 /// between kernels. Column indices are extra and do not depend on the type.
-/// This is the figure a custom memory system sees.
+/// This is the figure a custom memory system sees. The preconditioner's values
+/// can have a width of their own, `pc_bits`.
 inline double value_bytes_per_iteration(krylov_method m, int param, const problem_shape& s,
-                                        precond pc, double bits) {
+                                        precond pc, double bits, double pc_bits) {
     const krylov_kernels k = kernels_per_iteration(m, param);
     const double pc_vals = pc == precond::none ? 0 : pc == precond::jacobi ? s.n : s.nnz;
     // A product reads one entry of a vector and writes one per row, an update touches three.
     const double sums = s.row_sums > 0 ? s.row_sums : s.n;
-    const double values = k.matvecs * (s.nnz + 2 * sums + 3 * s.updates) + k.pc_applies * (pc_vals + 2 * s.n)
+    const double values = k.matvecs * (s.nnz + 2 * sums + 3 * s.updates) + k.pc_applies * 2 * s.n
                         + 2 * k.dots * s.n + 3 * k.vec_mul * s.n;
-    return values * bits / 8;
+    return (values * bits + k.pc_applies * pc_vals * pc_bits) / 8;
+}
+
+inline double value_bytes_per_iteration(krylov_method m, int param, const problem_shape& s, precond pc, double bits) {
+    return value_bytes_per_iteration(m, param, s, pc, bits, bits);
 }
 
 } // namespace sw::mp_iterative::benchmark

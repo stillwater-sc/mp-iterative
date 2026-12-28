@@ -13,6 +13,8 @@ Format follows [Conventional Commits](https://www.conventionalcommits.org/).
   order of accuracy, material contrast, solvers and accumulators.
 - Its fifth study, `--study cost`, sets the run time the cost model predicts next to the measured one, for grids up to
   192². At that size `posit<48,2>` and `takum<48>` still reach 1e-8 and `cfloat<48,11>` does not.
+- Its sixth study, `--study precond`: IC(0) with the factor stored in one precision and applied in another
+  (`benchmark/stored_ic0.hpp`). Storing takes 8 bits, applying 24 to 32.
 - `scripts/plot_convergence.py`: graphs of error and residual against iteration, for the heat sink's solvers and, for all ten
   applications, in five number types.
 - `benchmark/convergence_history.hpp` and `application_convergence`: the data behind them. `solve_application` takes an observer.
@@ -20,6 +22,9 @@ Format follows [Conventional Commits](https://www.conventionalcommits.org/).
 - `observing_iteration.hpp`: an observer that sees the iterates of MTL5's solvers without re-solving.
 - `split_accumulator.hpp`: separate accumulators for the matrix product and the dot products (#32).
 - `benchmark/spd_solvers.hpp`: CG, steepest descent, SOR and Jacobi behind one interface.
+
+#### Documentation site
+- Type names in tables stay on one line.
 
 #### Krylov applications (epics #54 to #63)
 - Prototypes of ten applications in `benchmark/application_problems.hpp` and

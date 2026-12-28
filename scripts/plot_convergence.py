@@ -8,12 +8,14 @@ show their iterate, so each of their points is a solve of its own. Needs a build
 MPITERATIVE_BUILD_BENCHMARKS=ON, numpy and matplotlib. Writes, for
 
     heat_sink_2d   heat_sink_2d_solvers.png (CG and the methods it replaced, in double)
-                   and heat_sink_2d_precision.png, from the application's --trace
+                   and heat_sink_2d_precision.png, from the application's --trace;
+                   heat_sink_2d_ic0.png, from its --study precond
     the others     <problem>_convergence.png, from application_convergence
 
 Except for the first, the graphs show the leading solver in five number types,
 run on to the end of their precision.
 """
+import csv
 import io
 import os
 import subprocess
@@ -159,6 +161,41 @@ def precision(runs, path, solver, error="forward_error", what="Relative error in
     plt.close(fig)
 
 
+# The posits of the study, by their bits: one line per role of IC(0).
+POSITS = ["posit<4,0>", "posit<5,1>", "posit<6,1>", "posit<8,1>", "posit<12,2>", "posit<16,2>", "posit<20,2>", "posit<24,2>"]
+
+
+def ic0_bits(app, path):
+    """Iterations against the bits of the stored factor, and of the arithmetic that applies it."""
+    study = [app, "--study", "precond", "--ic0-scaled", "yes"]
+
+    def rows(role):
+        done = [subprocess.run([*study, "--ic0-store", s, "--ic0-work", w], capture_output=True, text=True, check=True,
+                               env={**os.environ, "MTL5_NUM_THREADS": "1"}).stdout
+                for s, w in ((t, "double") if role == "store" else ("double", t) for t in POSITS)]
+        return [list(csv.DictReader(io.StringIO(text))) for text in done]
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        store, work = pool.map(rows, ("store", "work"))
+    jacobi, ic0 = (int(store[0][k]["iterations"]) for k in (0, 1))
+    fig, ax = plt.subplots(figsize=(9, 4.4))
+    axes(ax, "CG iterations to 1e-8", "bits (the other role in double)")
+    ax.set_yscale("linear")
+    ax.minorticks_off()
+    for height, label, dy in ((jacobi, f"diagonal preconditioner: {jacobi}", 5), (ic0, f"IC(0) in double: {ic0}", -14)):
+        ax.axhline(height, color=MUTED, linewidth=1, linestyle=(0, (4, 3)))
+        ax.annotate(label, (24, height), (0, dy), textcoords="offset points", ha="right", fontsize=9, color=INK)
+    for runs, color, label in ((work, ORANGE, "applying the factor"), (store, BLUE, "storing the factor")):
+        points = [(int(t.split("<")[1].split(",")[0]), int(r[-1]["iterations"])) for t, r in zip(POSITS, runs) if r[-1]["iterations"] != "no"]
+        ax.plot(*zip(*points), color=color, linewidth=2, marker="o", markersize=7, markeredgecolor="white", label=label)
+    ax.set_ylim(0, 1.15 * jacobi)
+    ax.set_xticks([4, 5, 6, 8, 12, 16, 20, 24])
+    ax.legend(frameon=False, fontsize=10, labelcolor=INK, loc="center right")
+    fig.tight_layout()
+    fig.savefig(path, dpi=130)
+    plt.close(fig)
+
+
 def heat_sink(build, target):
     app = build / "applications/krylov/heat_sink_2d/heat_sink_2d"
     lines = {**SOLVERS, **TYPES}
@@ -166,6 +203,7 @@ def heat_sink(build, target):
         runs = dict(zip(lines, pool.map(lambda line: trace(app, line[1]), lines.values())))
     solvers(runs, target)
     precision({name: runs[name] for name in TYPES}, target / "heat_sink_2d_precision.png", "CG + Jacobi", what="Relative error in the temperature")
+    ic0_bits(app, target / "heat_sink_2d_ic0.png")
 
 
 def application(build, target, problem):

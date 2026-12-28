@@ -10,14 +10,17 @@
 #include <chrono>
 #include <cmath>
 #include <limits>
+#include <memory>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 #include <mtl/itl/smoother/jacobi.hpp>
 #include <mtl/itl/smoother/sor.hpp>
 
 #include <sw/mp_iterative/benchmark/application_solver.hpp>
+#include <sw/mp_iterative/benchmark/stored_ic0.hpp>
 #include <sw/mp_iterative/observing_iteration.hpp>
 #include <sw/mp_iterative/split_accumulator.hpp>
 
@@ -40,6 +43,7 @@ struct spd_options {
     double omega = 1;               ///< of sor
     double rtol = 1e-8;
     int max_iterations = 1000;
+    std::shared_ptr<const opaque_precond> own_precond{};   ///< when set, in place of pc
 };
 
 namespace detail {
@@ -86,6 +90,23 @@ struct scale_reading_precond {
         }
         M.solve(z, r);
     }
+};
+
+/// An opaque preconditioner between vectors of T.
+template <typename T>
+class opaque_adapter {
+public:
+    opaque_adapter(const opaque_precond& M, std::size_t n) : M_(M), r_(n), z_(n) {}
+    template <typename VecZ, typename VecR>
+    void solve(VecZ& z, const VecR& r) const {
+        for (std::size_t i = 0; i < r_.size(); ++i) r_[i] = static_cast<double>(r(i));
+        M_.solve(r_, z_);
+        for (std::size_t i = 0; i < z_.size(); ++i) z(i) = T(z_[i]);
+    }
+
+private:
+    const opaque_precond& M_;
+    mutable std::vector<double> r_, z_;
 };
 
 } // namespace detail
@@ -136,14 +157,18 @@ solve_outcome solve_spd(const application_problem& p, const spd_options& o, Obse
         stop = clock::now();
     };
 
+    const auto with_precond = [&](const auto& run) {
+        if (o.own_precond) run(detail::opaque_adapter<T>(*o.own_precond, n));
+        else run(application_precond<T>(p, o.pc, &A));
+    };
+
     switch (o.method) {
         case spd_method::jacobi: sweeps(mtl::itl::smoother::jacobi<mtl::mat::compressed2D<T>, MatvecAcc>(A)); break;
         case spd_method::sor:
             if (!(o.omega > 0 && o.omega < 2)) throw std::invalid_argument("sor: omega must be between 0 and 2");
             sweeps(mtl::itl::smoother::sor<mtl::mat::compressed2D<T>, MatvecAcc>(A, T(o.omega)));
             break;
-        case spd_method::steepest_descent: {
-            const application_precond<T> M(p, o.pc, &A);
+        case spd_method::steepest_descent: with_precond([&](const auto& M) {
             vector z(n);
             start = clock::now();
             for (residual(); !iter.finished(r);) {
@@ -159,17 +184,14 @@ solve_outcome solve_spd(const application_problem& p, const spd_options& o, Obse
             stop = clock::now();
             if (scale != 1)
                 for (std::size_t i = 0; i < n; ++i) x(i) *= T(1 / scale);
-            break;
-        }
-        case spd_method::cg: {
-            const application_precond<T> M(p, o.pc, &A);
-            const detail::scale_reading_precond<T, application_precond<T>> reading{M, b, scale};
+        }); break;
+        case spd_method::cg: with_precond([&](const auto& M) {
+            const detail::scale_reading_precond<T, std::remove_cvref_t<decltype(M)>> reading{M, b, scale};
             const accumulating_operator<T, MatvecAcc> op(A);
             start = clock::now();
             mtl::itl::cg<DotAcc>(op, x, b, reading, iter);
             stop = clock::now();
-            break;
-        }
+        }); break;
     }
 
     solve_outcome out;

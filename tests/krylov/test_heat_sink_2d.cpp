@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <tuple>
@@ -194,6 +195,85 @@ void accumulators() {
     check(both.acc_mac == matvec.acc_mac + dot.acc_mac && none.acc_mac == 0, "together they cover both");
 }
 
+void stored_ic0() {
+    const auto p = heat_sink_2d(24);
+    using small = sw::universal::posit<8, 1>;
+    const auto run = [&]<typename Store, typename Work>(bool scaled) {
+        auto L = factor_ic0(p.A, scaled);
+        round_factor<Store>(L);
+        return solve_spd<double>(p, {.pc = precond::ic0, .own_precond = std::make_shared<ic0_solver<Work>>(L)});
+    };
+    // In double, MTL5's ic_0 to the last bit or two, scaled or not.
+    const auto mtl5 = solve_spd<double>(p, {.pc = precond::ic0}), jacobi = solve_spd<double>(p, {});
+    for (const bool scaled : {false, true}) {
+        const auto r = run.template operator()<double, double>(scaled);
+        double worst = 0;
+        for (std::size_t i = 0; i < p.n(); ++i) worst = std::max(worst, std::abs(r.x[i] / mtl5.x[i] - 1));
+        check(r.error_code == 0 && std::abs(r.iterations - mtl5.iterations) <= 1 && worst < 1e-7, "the stored IC(0) in double is MTL5's");
+    }
+    const auto stored = run.template operator()<small, double>(true), applied = run.template operator()<double, small>(true);
+    check(stored.error_code == 0 && stored.iterations <= 1.1 * mtl5.iterations,
+          "8 bits are enough to store the factor: " + std::to_string(stored.iterations) + " iterations, " + std::to_string(mtl5.iterations) + " in double");
+    check(applied.iterations > 1.3 * mtl5.iterations, "but not to apply it: " + std::to_string(applied.iterations));
+    check(mtl5.iterations < jacobi.iterations, "IC(0) beats the diagonal");
+
+    // A factor out of the storage type's range is refused; steepest descent takes one too.
+    const auto does_not_fit = [](const auto& f) {
+        try { f(); } catch (const std::runtime_error&) { return true; }
+        return false;
+    };
+    for (const double k : {1e100, 1e-120}) {
+        auto L = factor_ic0(heat_sink_2d(8, heat_sink_params::uniform(k)).A, false);
+        check(does_not_fit([&] { ic0_solver<float> M(L); }), "a diagonal out of the work type's range is refused");
+        check(does_not_fit([&] { round_factor<float>(L); }), "a diagonal out of the storage type's range is refused");
+    }
+    // The diagonal of this factor, 1 and 2^106, fits float; the entry 2^130 below it does not.
+    assembly steep(2, 2);
+    steep.add(0, 0, 1.0);
+    steep.add(0, 1, 0x1p130);
+    steep.add(1, 0, 0x1p130);
+    steep.add(1, 1, 0x1p260 + 0x1p212);
+    auto S = factor_ic0(steep, false);
+    check(does_not_fit([&] { ic0_solver<float> M(S); }) && does_not_fit([&] { round_factor<float>(S); }), "so is an entry below it");
+    // Scaled, a matrix at the edge of double's range is no trouble: x = (32, -32).
+    assembly tiny(2, 2);
+    for (const std::size_t i : {0, 1}) {
+        tiny.add(i, i, 0x1p-1020);
+        tiny.add(i, 1 - i, 0x1p-1020 * 31 / 32);
+    }
+    std::vector<double> z(2);
+    ic0_solver<double>(factor_ic0(tiny, true)).solve({0x1p-1020, -0x1p-1020}, z);
+    check(std::abs(z[0] - 32) < 1e-12 && std::abs(z[1] + 32) < 1e-12, "the scaled factor does not need range");
+    assembly wide(2, 2);   // S r underflows before it is normalized
+    wide.add(0, 0, 0x1p1020);
+    wide.add(0, 1, 0.5);
+    wide.add(1, 0, 0.5);
+    wide.add(1, 1, 0x1p-1020);
+    ic0_solver<double>(factor_ic0(wide, true)).solve({0x1p-565, 0}, z);
+    check(std::abs(z[1] / (-0x1p-565 * 2 / 3) - 1) < 1e-12, "nor does the residual");
+    assembly indefinite(1, 1);
+    indefinite.add(0, 0, -1.0);
+    for (const bool scaled : {false, true}) {
+        bool thrown = false;
+        try { factor_ic0(indefinite, scaled); } catch (const std::runtime_error&) { thrown = true; }
+        check(thrown, "a negative pivot is refused");
+    }
+    const auto q = heat_sink_2d(8);
+    const auto sd = [&](std::shared_ptr<const opaque_precond> M) {
+        return solve_spd<double>(q, {.method = spd_method::steepest_descent, .pc = precond::ic0, .rtol = 1e-6, .max_iterations = 100000, .own_precond = M});
+    };
+    struct recorder final : opaque_precond {
+        explicit recorder(const ic0_factor& f) : M(f) {}
+        void solve(const std::vector<double>& r, std::vector<double>& z) const override { ++calls; M.solve(r, z); }
+        ic0_solver<double> M;
+        mutable int calls = 0;
+    };
+    const auto recorded = std::make_shared<recorder>(factor_ic0(q.A, false));
+    const auto own = sd(recorded), other = sd(nullptr);
+    check(own.error_code == 0 && other.error_code == 0 && std::abs(own.iterations - other.iterations) <= 1, "steepest descent converges with it");
+    check(recorded->calls == own.iterations, "and calls it once per iteration");
+}
+
 } // namespace
 
 int main() {
@@ -202,6 +282,7 @@ int main() {
     solvers();
     observer();
     accumulators();
+    stored_ic0();
     if (g_failures == 0) std::cout << "test_heat_sink_2d: PASS\n";
     return g_failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }
