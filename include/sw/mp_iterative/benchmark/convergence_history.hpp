@@ -87,7 +87,7 @@ std::vector<convergence_point> convergence_history(const application_problem& p,
     };
     std::vector<std::thread> pool;
     try {
-        for (unsigned t = 1; t < threads; ++t) pool.emplace_back(work);
+        for (std::size_t t = 1; t < std::min<std::size_t>(threads, counts.size()); ++t) pool.emplace_back(work);
     } catch (...) {
         // No more threads to be had: those that started, and this one, do the work.
     }

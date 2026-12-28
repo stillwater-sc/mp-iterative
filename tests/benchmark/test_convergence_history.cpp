@@ -17,6 +17,10 @@ void check(bool ok, const std::string& what) {
     if (!ok) { std::cerr << "FAIL: " << what << '\n'; ++g_failures; }
 }
 
+/// Equal but for rounding: where long double is double (Apple on ARM), two inlined
+/// copies of one sum can differ in the last place.
+bool same(double a, double b) { return std::abs(a - b) <= 1e-9 * std::abs(b); }
+
 template <typename T>
 void agrees(const application_problem& p, int iterations, std::size_t points) {
     const auto reference = reference_solution(p);
@@ -31,7 +35,7 @@ void agrees(const application_problem& p, int iterations, std::size_t points) {
         check(c.solver_residual > 0, p.name + ": has the solver's residual");
         if (c.iteration == 0) continue;
         const auto o = solve_application<T>(p, 1e-30, c.iteration);
-        check(o.residual == c.true_residual && forward_error(p, o.x, reference) == c.forward_error,
+        check(same(o.residual, c.true_residual) && same(forward_error(p, o.x, reference), c.forward_error),
               p.name + ": iterate " + std::to_string(c.iteration) + " is what a solve stopped there returns");
     }
     check(previous == iterations, p.name + ": reaches the last iteration");
@@ -48,8 +52,8 @@ void scaled_breakdown() {
     const std::vector<double> reference{beta, beta};
     const auto stopped = solve_application<float>(p, 1e-30, 1);
     const auto h = convergence_history<float>(p, 5, 5, reference);
-    check(h.size() >= 2 && h[1].iteration == 1 && h[1].true_residual == stopped.residual
-              && h[1].forward_error == forward_error(p, stopped.x, reference),
+    check(h.size() >= 2 && h[1].iteration == 1 && same(h[1].true_residual, stopped.residual)
+              && same(h[1].forward_error, forward_error(p, stopped.x, reference)),
           "scaled breakdown: iterate 1 is in the units of b");
 }
 

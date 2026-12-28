@@ -29,7 +29,8 @@ The isobars first grow around the injector above the shale. The region below the
   1.5e-3 and the error 41%: that is the region below the shale. Look at the left graph, not the right.
 - **The gap stays.** At its floor `float` has a residual of 2e-6 and an error of 1e-4; `posit<32,2>` does only twice as well in the error,
   though its residual is 13 times lower.
-- **IC(0) in low precision costs no iterations here**: all types fall together until each reaches its floor.
+- **From 32 bits up, precision costs no iterations here**, IC(0) included: these five types fall together until each reaches its floor.
+  In 16 bits IC(0) does cost iterations, as shown under the mixed-precision opportunities below.
 
 The runs have no tolerance and 2.5 times double's iterations, as in the "lowest residual" columns below.
 
