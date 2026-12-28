@@ -52,9 +52,11 @@ public:
     template <typename T>
     mtl::mat::compressed2D<T> matrix() const {
         mtl::mat::compressed2D<T> A(num_rows(), num_cols());
-        mtl::mat::inserter<mtl::mat::compressed2D<T>> ins(A);
-        for (std::size_t i = 0; i < num_rows(); ++i)
-            for (const auto& [j, v] : rows_[i]) ins[i][j] << T(v);
+        {   // the inserter writes A when it is destroyed, so before the return
+            mtl::mat::inserter<mtl::mat::compressed2D<T>> ins(A);
+            for (std::size_t i = 0; i < num_rows(); ++i)
+                for (const auto& [j, v] : rows_[i]) ins[i][j] << T(v);
+        }
         return A;
     }
 

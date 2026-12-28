@@ -50,6 +50,8 @@ int main(int argc, char* argv[]) try {
     const std::string experiment = argc > 1 ? argv[1] : "all", problem = argc > 2 ? argv[2] : "all";
     const double scale = argc > 3 ? std::atof(argv[3]) : 1.0, rtol = argc > 4 ? std::atof(argv[4]) : 1e-8;
     const auto wanted = [&](const char* e) { return experiment == "all" || experiment == e; };
+    // Judged by the true residual: a solver in T converges on T's rounded system.
+    const auto met = [&](const solve_outcome& o) { return o.error_code == 0 && o.residual <= 1.5 * rtol; };
     std::printf("experiment,problem,type,converged,outer,iterations,double_iterations,residual\n");
     for (const auto& [name, make] : application_suite(scale)) {
         if (problem != "all" && problem != name) continue;
@@ -59,7 +61,7 @@ int main(int argc, char* argv[]) try {
             if (wanted("precond") && (p.pc == precond::ic0 || p.pc == precond::ilu0)) {
                 try {
                     const auto o = solve_application<double, void, T>(p, p.method, p.param, p.pc, rtol, 5 * base, p.b);
-                    row("precond", name, type, o.error_code == 0, 0, o.iterations, base, o.residual);
+                    row("precond", name, type, met(o), 0, o.iterations, base, o.residual);
                 } catch (const std::exception&) {   // a zero or negative pivot
                     row("precond", name, type, false, 0, 0, base, 1.0);
                 }
@@ -75,8 +77,13 @@ int main(int argc, char* argv[]) try {
             if (wanted("scaling") && name == "semiconductor_3d") {
                 const auto scaled = semiconductor_3d(p.grid[0], 28.0, 1e17);
                 for (const auto* q : {&p, &scaled}) {
-                    const auto o = solve_application<T>(*q, rtol, 5 * base);
-                    row(q == &p ? "scaling-raw" : "scaling-doping", name, type, o.error_code == 0, 0, o.iterations, base, o.residual);
+                    const char* label = q == &p ? "scaling-raw" : "scaling-doping";
+                    try {
+                        const auto o = solve_application<T>(*q, rtol, 5 * base);
+                        row(label, name, type, met(o), 0, o.iterations, base, o.residual);
+                    } catch (const std::exception&) {
+                        row(label, name, type, false, 0, 0, base, 1.0);
+                    }
                 }
             }
         });

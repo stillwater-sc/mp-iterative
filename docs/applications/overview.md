@@ -41,8 +41,9 @@ by $A$. After $k$ products you can form any combination of $b, Ab, \dots, A^{k-1
 | BiCGSTAB, BiCGSTAB(ell) | nonsymmetric | BiCG with smoothing | 4 dots or more, 2 products or more |
 | IDR(s) | nonsymmetric | shrinking residual spaces | s+1 products per cycle |
 
-In exact arithmetic they finish in at most $n$ steps. In real arithmetic rounding does two
-separate things, and it pays to keep them apart:
+In exact arithmetic CG, MINRES and GMRES without restarts finish in at most $n$ steps; restarted
+GMRES can stagnate, and the short-recurrence nonsymmetric methods can break down. In real
+arithmetic rounding does two separate things, and it pays to keep them apart:
 
 - **It delays convergence.** Directions lose orthogonality and work is repeated.
 - **It sets a floor.** The attainable residual is about $u\,\|A\|\,\|x\|/\|b\|$, with $u$ the unit
@@ -50,9 +51,10 @@ separate things, and it pays to keep them apart:
 
 ## What we found
 
-1. **48-bit posits give double's answer at a tolerance of 1e-8 on all ten problems.** On nine
+1. **48-bit posits reach a residual of 1e-8 on all ten problems, as double does.** On nine
    they take at most 17% more iterations; on Helmholtz, 37% more. The IEEE-style float of the
-   same width, `cfloat<48,11>`, misses the tolerance on two.
+   same width, `cfloat<48,11>`, misses the tolerance on two. The error in the solution is
+   within about twice double's on nine; on elasticity it is 3e-10 against 1e-11.
 2. **They do not beat double's attainable accuracy.** On eight problems the lowest residual of
    `posit<48,2>` is 550 to 1600 times higher than double's, as nine fewer significand bits
    predict. On the semiconductor in raw units it is far worse. `posit<56,2>` comes within

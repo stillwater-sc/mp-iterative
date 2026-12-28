@@ -2,9 +2,11 @@
 //
 // Each solver runs on the counting scalar for k and for k + d iterations; the
 // difference, over d, is its count per iteration without the setup. It must be
-// within 3% of krylov_iteration_cost in every class of operation, for the
+// within 3% of krylov_iteration_cost in every class of operation (small classes
+// get 0.1% of the total, for the scalar work the model leaves out), for the
 // default accumulation and for an exact accumulator. A failure after an MTL5
 // update means a solver's loop changed: update kernels_per_iteration.
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
@@ -61,8 +63,8 @@ op_counts measured(const application_problem& p, krylov_method m, int param, pre
     return (1.0 / d) * (run(k + d) - first);
 }
 
-void compare(const std::string& what, double expected, double actual, double scale) {
-    check(std::abs(expected - actual) <= 0.03 * scale,
+void compare(const std::string& what, double expected, double actual, double total) {
+    check(std::abs(expected - actual) <= std::max(0.03 * expected, 0.001 * total),
           what + ": the model says " + std::to_string(expected) + ", MTL5 does " + std::to_string(actual));
 }
 
@@ -72,12 +74,12 @@ void check_method(const application_problem& p, krylov_method m, int param, prec
     const auto is = measured<Accumulator>(p, m, param, pc, k, d);
     const auto model = krylov_iteration_cost(m, param, shape_of(p), pc, exact);
     const std::string name = std::string(krylov_name(m)) + "(" + std::to_string(param) + ")/" + precond_name(pc) + (exact ? " exact " : " naive ");
-    const double scale = model.total();
-    compare(name + "add", model.add, is.add, scale);
-    compare(name + "mul", model.mul, is.mul, scale);
-    compare(name + "div", model.div, is.div, scale);
-    compare(name + "accumulated products", model.acc_mac, is.acc_mac, scale);
-    compare(name + "round-outs", model.acc_round, is.acc_round, scale);
+    const double total = model.total();
+    compare(name + "add", model.add, is.add, total);
+    compare(name + "mul", model.mul, is.mul, total);
+    compare(name + "div", model.div, is.div, total);
+    compare(name + "accumulated products", model.acc_mac, is.acc_mac, total);
+    compare(name + "round-outs", model.acc_round, is.acc_round, total);
 }
 
 void check_both(const application_problem& p, krylov_method m, int param = 0, int k = 4, int d = 6, precond pc = precond::none) {
@@ -103,6 +105,8 @@ int main() {
     check_both(p, krylov_method::idr_s, 4, 5, 10);          // whole cycles of s + 1
     for (const auto pc : {precond::jacobi, precond::ic0, precond::ilu0})
         check_both(p, krylov_method::cg, 0, 3, 5, pc);
+
+    check_both(tomography_3d(8), krylov_method::cg);        // matrix-free normal equations
 
     // The estimate is the counts times the rates.
     op_counts c;

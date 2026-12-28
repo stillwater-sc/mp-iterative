@@ -77,6 +77,6 @@ the ten problems `posit<48,2>` reached a residual 20 to 120 times below `cfloat<
 - Synthesis: area, delay and energy of posit and IEEE-style units at 12, 20, 24, 40 and 48 bits.
 - `es` other than 2. A larger exponent field trades precision for range, which the reservoir and
   the semiconductor may prefer.
-- Scaling. Equilibrating a matrix moves its entries to where posits are most precise. It gained four digits
-  on the semiconductor and was not tried on the others.
+- Scaling. Choosing the unit of density, which scales the right-hand side and the solution, gained four
+  digits on the semiconductor. Equilibrating the matrix itself was not tried on any problem.
 - Size. All of this is at a few thousand unknowns.

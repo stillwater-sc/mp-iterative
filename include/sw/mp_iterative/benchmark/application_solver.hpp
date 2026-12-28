@@ -6,6 +6,7 @@
 // system: the relative residual, and the error against a reference solution
 // obtained by iterative refinement with long double residuals.
 
+#include <algorithm>
 #include <chrono>
 #include <limits>
 #include <cmath>
@@ -138,19 +139,20 @@ struct solve_outcome {
     std::vector<double> x;
 };
 
-/// b - A x for the double system, accumulated in long double.
-inline std::vector<double> double_residual(const application_problem& p, const std::vector<long double>& x) {
+/// rhs - A x for the double system, accumulated in long double.
+inline std::vector<double> double_residual(const application_problem& p, const std::vector<long double>& x,
+                                           const std::vector<double>& rhs) {
     std::vector<double> r(p.n());
     if (!p.normal_equations) {
         for (std::size_t i = 0; i < p.n(); ++i) {
-            long double s = p.b[i];
+            long double s = rhs[i];
             for (const auto& [j, v] : p.A.row(i)) s -= static_cast<long double>(v) * x[j];
             r[i] = static_cast<double>(s);
         }
         return r;
     }
     std::vector<long double> y(p.n());
-    for (std::size_t j = 0; j < p.n(); ++j) y[j] = p.b[j] - p.shift * x[j];
+    for (std::size_t j = 0; j < p.n(); ++j) y[j] = rhs[j] - p.shift * x[j];
     for (std::size_t i = 0; i < p.A.num_rows(); ++i) {
         long double t = 0;
         for (const auto& [j, v] : p.A.row(i)) t += static_cast<long double>(v) * x[j];
@@ -165,6 +167,9 @@ inline double norm2(const std::vector<double>& v) {
     for (double a : v) s += static_cast<long double>(a) * a;
     return static_cast<double>(std::sqrt(s));
 }
+
+/// value / scale, or the absolute value when the scale is zero.
+inline double relative(double value, double scale) { return scale > 0 ? value / scale : value; }
 
 /// Solve A x = rhs with an explicit method, parameter and preconditioner, the
 /// latter in PrecondT.
@@ -221,9 +226,7 @@ solve_outcome solve_application(const application_problem& p, krylov_method meth
     out.x.resize(n);
     std::vector<long double> xl(n);
     for (std::size_t i = 0; i < n; ++i) xl[i] = out.x[i] = static_cast<double>(x(i));
-    auto r = double_residual(p, xl);
-    for (std::size_t i = 0; i < n; ++i) r[i] += rhs[i] - p.b[i];
-    out.residual = norm2(r) / norm2(rhs);
+    out.residual = relative(norm2(double_residual(p, xl, rhs)), norm2(rhs));
     return out;
 }
 
@@ -262,7 +265,7 @@ refinement_outcome refine(const application_problem& p, double rtol, double inne
     double r_norm = b_norm;
     auto r = p.b;
     while (true) {
-        out.residual = r_norm / b_norm;
+        out.residual = relative(r_norm, b_norm);
         out.converged = out.residual <= rtol;
         if (out.converged || out.inner >= max_inner) return out;
         auto unit = r;
@@ -271,9 +274,9 @@ refinement_outcome refine(const application_problem& p, double rtol, double inne
         ++out.outer;
         out.inner += d.iterations;
         for (std::size_t i = 0; i < p.n(); ++i) x[i] = static_cast<double>(x[i] + r_norm * d.x[i]);
-        r = double_residual(p, x);
+        r = double_residual(p, x, p.b);
         const double next = norm2(r);
-        if (!(next < 0.5 * r_norm)) { out.residual = next / b_norm; return out; }
+        if (!(next < 0.5 * r_norm)) { out.residual = relative(next, b_norm); return out; }
         r_norm = next;
     }
 }
@@ -285,22 +288,22 @@ refinement_outcome refine(const application_problem& p, double rtol, double inne
 inline std::vector<double> reference_solution(const application_problem& p, int max_iterations = 20000) {
     std::vector<long double> x(p.n(), 0.0L);
     double previous = std::numeric_limits<double>::infinity();
+    bool converged = false;
     for (int pass = 0; pass < 12; ++pass) {
-        auto r = double_residual(p, x);
+        auto r = double_residual(p, x, p.b);
         remove_nullspace(p, r);   // symmetric: the range is orthogonal to the free constants
-        if (norm2(r) == 0) break;
+        if (norm2(r) == 0) { converged = true; break; }
         auto d = solve_application<double>(p, p.method, p.param, p.pc, 1e-9, max_iterations, r).x;
         remove_nullspace(p, d);
         std::vector<double> xd(p.n());
         for (std::size_t i = 0; i < p.n(); ++i) { x[i] += d[i]; xd[i] = static_cast<double>(x[i]); }
-        const double change = norm2(d) / norm2(xd);
-        if (change < 1e-15) break;
-        if (!(change < previous)) {
-            if (change > 1e-12) throw std::runtime_error(p.name + ": the reference solution did not converge");
-            break;
-        }
+        const double change = relative(norm2(d), norm2(xd));
+        // At the last place, or as far as double corrections go.
+        if (change < 1e-15 || (change >= previous && change <= 1e-12)) { converged = true; break; }
+        if (!(change < previous)) break;
         previous = change;
     }
+    if (!converged) throw std::runtime_error(p.name + ": the reference solution did not converge");
     std::vector<double> out(p.n());
     for (std::size_t i = 0; i < p.n(); ++i) out[i] = static_cast<double>(x[i]);
     remove_nullspace(p, out);
@@ -311,7 +314,7 @@ inline std::vector<double> reference_solution(const application_problem& p, int 
 inline double forward_error(const application_problem& p, std::vector<double> x, const std::vector<double>& reference) {
     remove_nullspace(p, x);
     for (std::size_t i = 0; i < x.size(); ++i) x[i] -= reference[i];
-    return norm2(x) / norm2(reference);
+    return relative(norm2(x), norm2(reference));
 }
 
 /// max_i |x_i - ref_i| / |ref_i|: what matters when the solution spans decades.
@@ -321,16 +324,18 @@ inline double componentwise_error(const application_problem& p, std::vector<doub
     for (std::size_t i = 0; i < x.size(); ++i)
         if (reference[i] != 0) {
             const double c = std::abs((x[i] - reference[i]) / reference[i]);
-            if (!(c <= e)) e = c;   // keeps a NaN
+            if (std::isnan(c)) return c;
+            e = std::max(e, c);
         }
     return e;
 }
 
-/// The size the cost model sees. One product with A^T A is two sparse products
-/// and the shift.
+/// The size the cost model sees. One application of A^T A + shift I is two
+/// sparse products and a vector update.
 inline problem_shape shape_of(const application_problem& p) {
     const double nnz = static_cast<double>(p.A.nnz()), n = static_cast<double>(p.n());
-    return {n, p.normal_equations ? 2 * nnz + n : nnz};
+    if (p.normal_equations) return {n, 2 * nnz, static_cast<double>(p.A.num_rows()) + n, n};
+    return {n, nnz, n, 0};
 }
 
 } // namespace sw::mp_iterative::benchmark

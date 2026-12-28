@@ -30,7 +30,7 @@ Iteration 1 is a blur: the plain back-projection. The bright shell and both incl
 
 ## What each number type achieves
 
-1,728 unknowns, 73,968 matrix entries, `cg`. The residual is
+1,728 unknowns, 36,120 projector entries, `cg`. The residual is
 $\|b-Ax\|/\|b\|$ for the system in double, evaluated in extended precision. "Not reached"
 means not within three times double's iterations. The lowest residual is the better of that
 run and one of 2.5 times double's iterations.

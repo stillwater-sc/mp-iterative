@@ -5,7 +5,9 @@
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
+#include <limits>
 #include <string>
+#include <vector>
 
 #include <sw/mp_iterative/benchmark/application_solver.hpp>
 
@@ -86,6 +88,16 @@ int main() {
     auto x = reference_solution(scaled);
     for (double& v : x) v *= 1e17;
     check(componentwise_error(raw, x, reference_solution(raw)) < 1e-10, "semiconductor: the unit does not change the solution");
+
+    // The error measures: a NaN is not hidden by later entries, and a zero
+    // reference gives the absolute error.
+    auto small = double_glazing_2d(4);
+    std::vector<double> ones(small.n(), 1.0), bad = ones;
+    bad[0] = std::numeric_limits<double>::quiet_NaN();
+    check(std::isnan(componentwise_error(small, bad, ones)), "componentwise_error keeps a NaN");
+    check(forward_error(small, ones, std::vector<double>(small.n(), 0.0)) == 4.0, "forward_error with a zero reference");
+    small.b.assign(small.n(), 0.0);
+    check(refine<double>(small, 1e-8, 1e-2, 10).converged, "refine: a zero right-hand side is solved by zero");
 
     // A single-precision ILU(0) inside a double solve still reaches double's tolerance.
     const auto glazing = double_glazing_2d(24);

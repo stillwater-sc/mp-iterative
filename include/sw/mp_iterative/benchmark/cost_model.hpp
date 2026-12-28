@@ -92,7 +92,9 @@ inline krylov_kernels kernels_per_iteration(krylov_method m, int param = 0) {
 /// The size of the system: what the closed forms are functions of.
 struct problem_shape {
     double n = 0;        ///< unknowns
-    double nnz = 0;      ///< stored entries of A
+    double nnz = 0;      ///< products summed in one application of A
+    double row_sums = 0; ///< sums rounded in one application of A; 0 stands for n
+    double updates = 0;  ///< multiply-adds of one application outside those sums
 };
 
 enum class precond { none, jacobi, ic0, ilu0 };
@@ -129,13 +131,13 @@ inline op_counts krylov_iteration_cost(krylov_method m, int param, const problem
     const double reductions = k.matvecs * s.nnz + k.dots * s.n;
     if (accumulator) {
         c.acc_mac = reductions;
-        c.acc_round = k.matvecs * s.n + k.dots;
+        c.acc_round = k.matvecs * (s.row_sums > 0 ? s.row_sums : s.n) + k.dots;
     } else {
         c.add = reductions;
         c.mul = reductions;
     }
-    c.add += k.vec_add * s.n;
-    c.mul += k.vec_mul * s.n;
+    c.add += k.vec_add * s.n + k.matvecs * s.updates;
+    c.mul += k.vec_mul * s.n + k.matvecs * s.updates;
     c.div += k.vec_div * s.n;
     return c + k.pc_applies * precond_cost(pc, s);
 }

@@ -61,7 +61,8 @@ def pick(shots, last):
     chosen = []
     for f in (0.0, 0.06, 0.2, 0.5):
         rest = [s for s in shots[:-1] if s[0] not in [c[0] for c in chosen]]
-        chosen.append(min(rest, key=lambda s: abs(s[0] - max(1, f * last))))
+        if rest:                                            # a quick solve has fewer snapshots
+            chosen.append(min(rest, key=lambda s: abs(s[0] - max(1, f * last))))
     return sorted(chosen, key=lambda s: s[0]) + [shots[-1]]
 
 

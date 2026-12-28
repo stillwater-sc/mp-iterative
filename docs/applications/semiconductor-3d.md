@@ -49,7 +49,7 @@ run and one of 2.5 times double's iterations.
 ## Mixed-precision opportunities
 
 - **Scaling is the lesson.** In units of the doping, the standard practice in device codes, `posit<32,2>` improves from 1.7e-4 to 2.0e-8, and is then 16 times better than `float` (3.3e-7). Unscaled it is 500 times worse.
-- Raw, `posit<40,2>` reports convergence but stops at a true residual of 6.9e-7, because the data itself was rounded. IEEE-style floats do not care about units; posits do.
+- Raw, `posit<40,2>` reports convergence but stops at a true residual of 6.9e-7, because the data itself was rounded. A float keeps its relative precision at any magnitude inside its range (though $10^{17}$ overflows a 16-bit one); a posit loses digits away from 1.
 - Refinement around `posit<20,2>` takes 20 iterations, and ILU(0) in `posit<12,2>` also 20, against double's 18.
 
 Iterations when only a part of the solve is in low precision, against 18 for double
