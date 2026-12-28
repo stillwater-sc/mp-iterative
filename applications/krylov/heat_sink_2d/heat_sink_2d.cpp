@@ -289,10 +289,9 @@ void study_cost(const std::vector<std::size_t>& grids, const heat_sink_params& s
     std::printf("grid,unknowns,type,matvec,dot,double_iterations,iterations,residual,estimated_seconds,seconds,time_ratio\n");
     for (const std::size_t m : grids) {
         const auto p = heat_sink_2d(m, s);
-        const auto base = solve(p, o);
-        if (base.error_code != 0) throw std::runtime_error("double did not converge: raise --max-iterations");
+        const int base = baseline_iterations(p, o);
         auto limited = o;
-        limited.max_iterations = 3 * base.iterations / 2;
+        limited.max_iterations = 3 * base / 2;
         for (const auto& type : types) {
             const auto rates = with_type(type, []<typename T>() { return calibrate<T, typename exact<T>::type>(); });
             for (const auto& [a, d] : sums) {
@@ -301,7 +300,7 @@ void study_cost(const std::vector<std::size_t>& grids, const heat_sink_params& s
                 const double each = predict_seconds(krylov_iteration_cost(krylov_method::cg, 0, shape_of(p), o.pc, a == "quire", d == "quire"), rates);
                 const auto r = solve(p, limited, type, a, d);
                 std::printf("%zu,%zu,\"%s\",%s,%s,%d,%s,%.2e,%.3g,%.3g,%.2f\n", m, p.n(), type.c_str(), a.c_str(), d.c_str(),
-                            base.iterations, iterations(r).c_str(), r.residual, base.iterations * each, r.seconds,
+                            base, iterations(r).c_str(), r.residual, base * each, r.seconds,
                             r.seconds / (r.iterations * each));
                 std::fflush(stdout);
             }
