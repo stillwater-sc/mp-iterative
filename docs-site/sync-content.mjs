@@ -135,7 +135,10 @@ function rewriteImagePaths(content) {
   // GitHub's raw markdown view (relative to docs/<section>/). Collapse any
   // leading "../" segments to the site-absolute "/mp-iterative/img/..." for the
   // built site. A bare "img/..." (older convention) is still accepted via the * .
-  return content.replace(/\]\((?:\.\.\/)*img\//g, `](${BASE}/img/`);
+  // The same for the src and poster of a <video>.
+  return content
+    .replace(/\]\((?:\.\.\/)*img\//g, `](${BASE}/img/`)
+    .replace(/\b(src|poster)="(?:\.\.\/)*img\//g, `$1="${BASE}/img/`);
 }
 
 function addFrontmatter(content, srcRelative, editPath) {

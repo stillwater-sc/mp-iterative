@@ -15,6 +15,8 @@ Format follows [Conventional Commits](https://www.conventionalcommits.org/).
   192². At that size `posit<48,2>` and `takum<48>` still reach 1e-8 and `cfloat<48,11>` does not.
 - Its sixth study, `--study precond`: IC(0) with the factor stored in one precision and applied in another
   (`benchmark/stored_ic0.hpp`). Storing takes 8 bits, applying 24 to 32.
+- `scripts/animate_heat_sink.py`: every iterate in double and in float side by side, with the error field, as a video. `--iterates` writes
+  the fields.
 - `scripts/plot_convergence.py`: graphs of error and residual against iteration, for the heat sink's solvers and, for all ten
   applications, in five number types.
 - `benchmark/convergence_history.hpp` and `application_convergence`: the data behind them. `solve_application` takes an observer.
