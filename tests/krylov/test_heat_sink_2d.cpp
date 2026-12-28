@@ -85,6 +85,9 @@ void physics() {
 
     check(refused([] { heat_sink_2d(8, {.k_air = 0}); }), "a zero conductivity is refused");
     check(refused([] { heat_sink_2d(8, {.width = -1}); }), "a negative width is refused");
+    check(refused([] { heat_sink_2d(8, heat_sink_params::uniform(1e308)); }), "a matrix out of range is refused");
+    check(refused([] { heat_sink_2d(8, {.power = 1e300, .width = 1e50}); }), "a right-hand side out of range is refused");
+    for (const double w : {1e200, 1e-200}) check(refused([&] { heat_sink_2d(8, {.width = w}); }), "an area out of range is refused");
     check(refused([] { heat_sink_2d(8, {.fins = 0}); }), "no fins are refused");
 }
 

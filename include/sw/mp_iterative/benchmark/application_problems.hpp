@@ -152,6 +152,7 @@ inline application_problem heat_sink_2d(std::size_t m, const heat_sink_params& s
         }
     application_problem p{"heat_sink_2d", assembly(g.size(), g.size()), q, krylov_method::cg, 0, precond::jacobi};
     const double h = s.width / m;
+    if (!std::isnormal(h * h)) throw std::invalid_argument("heat sink: the area of a cell is out of range");
     for (auto& v : p.b) v *= h * h;
     detail::for_each_face(g, [&](auto a, auto b, int) {
         const std::size_t r = g(a[0], a[1], a[2]), o = g(b[0], b[1], b[2]);
@@ -163,6 +164,9 @@ inline application_problem heat_sink_2d(std::size_t m, const heat_sink_params& s
         p.A.add(r, r, t); p.A.add(o, o, t); p.A.add(r, o, -t); p.A.add(o, r, -t);
     });
     for (std::size_t i = 0; i < m; ++i) p.A.add(g(i, m - 1, 0), g(i, m - 1, 0), 2 * k[g(i, m - 1, 0)]);
+    for (std::size_t i = 0; i < p.n(); ++i)   // every off-diagonal is at most the diagonal
+        if (!std::isfinite(p.A.row(i).at(i)) || !std::isfinite(p.b[i]))
+            throw std::invalid_argument("heat sink: the system is out of range");
     p.grid = {m, m, 1};
     return p;
 }
