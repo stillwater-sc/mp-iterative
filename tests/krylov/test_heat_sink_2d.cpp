@@ -11,6 +11,7 @@
 
 #include <sw/mp_iterative/benchmark/counting_scalar.hpp>
 #include <sw/mp_iterative/benchmark/spd_solvers.hpp>
+#include <universal/number/posit/posit.hpp>
 
 namespace {
 
@@ -92,6 +93,11 @@ void physics() {
     check(refused([] { solve_spd<float>(heat_sink_2d(8, {.power = 1e-60}), {}); }), "and one that underflows in the solver's type");
     check(refused([] { solve_spd<float>(heat_sink_2d(8, {.power = 1e100}), {}); }), "or overflows in it");
     check(refused([] { solve_spd<float>(heat_sink_2d(8, {.power = 0x1p-124}), {}); }), "or is subnormal in it");
+    for (const double k : {1e-50, 1e50})
+        check(refused([&] { solve_spd<float>(heat_sink_2d(8, heat_sink_params::uniform(k)), {}); }), "so is a matrix out of its range");
+    using posit = sw::universal::posit<32, 2>;
+    check(refused([] { solve_spd<posit>(heat_sink_2d(8, {.power = 0x1.8p126}), {}); }), "a posit does not saturate silently");
+    check(!refused([] { solve_spd<posit>(heat_sink_2d(8, {.power = 0x1p126}), {.max_iterations = 1}); }), "its largest value is accepted");
     for (const double w : {1e200, 1e-200}) check(refused([&] { heat_sink_2d(8, {.width = w}); }), "an area out of range is refused");
     check(refused([] { heat_sink_2d(8, {.fins = 0}); }), "no fins are refused");
 }

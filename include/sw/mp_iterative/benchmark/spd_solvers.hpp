@@ -43,6 +43,25 @@ struct spd_options {
 
 namespace detail {
 
+/// Throws std::invalid_argument when a nonzero entry of A or b is not between
+/// T's smallest normal and largest value: it would become zero, subnormal,
+/// infinite or a posit's largest value, and the solve one of another problem.
+template <typename T>
+void require_range(const application_problem& p) {
+    if constexpr (std::numeric_limits<T>::is_specialized) {
+        const double least = static_cast<double>(std::numeric_limits<T>::min());
+        const double greatest = static_cast<double>(std::numeric_limits<T>::max());
+        const auto check = [&](double v, const char* what) {
+            if (v != 0 && !(std::abs(v) >= least && std::abs(v) <= greatest))
+                throw std::invalid_argument(p.name + ": " + what + " is out of the type's range");
+        };
+        for (std::size_t i = 0; i < p.n(); ++i) {
+            check(p.b[i], "the right-hand side");
+            for (const auto& [j, v] : p.A.row(i)) check(v, "the matrix");
+        }
+    }
+}
+
 /// M, and the power of two by which MTL5's cg scaled the system it is solving.
 /// From x = 0 the first residual M sees is s b.
 template <typename T, typename Precond>
@@ -77,17 +96,11 @@ solve_outcome solve_spd(const application_problem& p, const spd_options& o, Obse
     using vector = mtl::vec::dense_vector<T>;
     if (p.normal_equations) throw std::invalid_argument(p.name + ": solve_spd needs the matrix itself");
     const std::size_t n = p.n();
+    detail::require_range<T>(p);
     const auto A = p.A.matrix<T>();
     vector b(n), x(n, T(0));
     for (std::size_t i = 0; i < n; ++i) b(i) = T(p.b[i]);
     const double b_norm = static_cast<double>(mtl::two_norm(b));
-    // Refuse entries that became zero, subnormal, infinite, or a posit's largest value.
-    const double least = static_cast<double>(std::numeric_limits<T>::min());
-    for (std::size_t i = 0; i < n; ++i) {
-        const double v = static_cast<double>(b(i));
-        if (p.b[i] != 0 && !(std::abs(v) >= least && std::abs(v / p.b[i] - 1) < 0.5))
-            throw std::invalid_argument(p.name + ": the right-hand side is out of the type's range");
-    }
 
     using clock = std::chrono::steady_clock;
     clock::time_point start, stop;
