@@ -129,9 +129,11 @@ public:
 
     void solve(const std::vector<double>& r, std::vector<double>& z) const override {
         const std::size_t n = x_.size();
-        double largest = 0;
-        for (std::size_t i = 0; i < n; ++i) largest = std::max(largest, std::abs(std::ldexp(r[i], exponents_[i])));
-        const int e = largest > 0 && std::isfinite(largest) ? std::ilogb(largest) : 0;
+        // From the exponents, since scaling an entry first can take it out of double's range.
+        int e = std::numeric_limits<int>::min();
+        for (std::size_t i = 0; i < n; ++i)
+            if (r[i] != 0 && std::isfinite(r[i])) e = std::max(e, std::ilogb(r[i]) + exponents_[i]);
+        if (e == std::numeric_limits<int>::min()) e = 0;
         for (std::size_t i = 0; i < n; ++i) {
             T sum(0);
             for (std::size_t k = starts_[i]; k < starts_[i + 1]; ++k) sum += values_[k] * x_[columns_[k]];

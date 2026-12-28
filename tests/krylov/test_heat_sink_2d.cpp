@@ -244,6 +244,13 @@ void stored_ic0() {
     std::vector<double> z(2);
     ic0_solver<double>(factor_ic0(tiny, true)).solve({0x1p-1020, -0x1p-1020}, z);
     check(std::abs(z[0] - 32) < 1e-12 && std::abs(z[1] + 32) < 1e-12, "the scaled factor does not need range");
+    assembly wide(2, 2);   // S r underflows before it is normalized
+    wide.add(0, 0, 0x1p1020);
+    wide.add(0, 1, 0.5);
+    wide.add(1, 0, 0.5);
+    wide.add(1, 1, 0x1p-1020);
+    ic0_solver<double>(factor_ic0(wide, true)).solve({0x1p-565, 0}, z);
+    check(std::abs(z[1] / (-0x1p-565 * 2 / 3) - 1) < 1e-12, "nor does the residual");
     assembly indefinite(1, 1);
     indefinite.add(0, 0, -1.0);
     for (const bool scaled : {false, true}) {
