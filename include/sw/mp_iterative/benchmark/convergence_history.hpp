@@ -76,7 +76,7 @@ std::vector<convergence_point> convergence_history(const application_problem& p,
                 const auto known = static_cast<std::size_t>(k) < believed.size() ? believed[static_cast<std::size_t>(k)]
                                                                                  : std::numeric_limits<double>::quiet_NaN();
                 // basic_iteration needs a limit of 1 or more; iterate 0 is zero.
-                if (k == 0) { out[i] = judge(0, known, std::vector<double>(p.n(), 0.0), 1.0); continue; }
+                if (k == 0) { out[i] = judge(0, known, std::vector<double>(p.n(), 0.0), relative(norm2(p.b), norm2(p.b))); continue; }
                 const auto o = solve(k, [](int, const auto&, double) {});
                 out[i] = judge(k, known, o.x, o.residual);
             }

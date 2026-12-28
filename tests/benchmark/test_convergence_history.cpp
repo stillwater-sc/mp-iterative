@@ -53,6 +53,23 @@ void scaled_breakdown() {
           "scaled breakdown: iterate 1 is in the units of b");
 }
 
+/// b = 0: the zero iterate is exact, for a sampled solver too.
+void zero_rhs() {
+    auto p = double_glazing_2d(6);
+    p.b.assign(p.n(), 0.0);
+    const auto h = convergence_history<double>(p, 5, 5, p.b);
+    check(h.size() == 1 && h[0].iteration == 0 && h[0].true_residual == 0 && h[0].forward_error == 0, "zero b: solved from the start");
+}
+
+/// An observer may change its own state.
+void mutable_observer() {
+    const auto p = reservoir_3d(3);
+    int seen = 0;
+    solve_application<double, void, double>(p, p.method, p.param, p.pc, 1e-30, 3, p.b,
+                                            [&seen, own = 0](int, const auto&, double) mutable { seen = ++own; });
+    check(seen == 4, "a mutable observer sees every iteration");
+}
+
 } // namespace
 
 int main() {
@@ -65,6 +82,8 @@ int main() {
     faint.power = 1e-20;
     agrees<float>(heat_sink_2d(8, faint), 20, 6);
     scaled_breakdown();
+    zero_rhs();
+    mutable_observer();
     if (g_failures == 0) std::cout << "test_convergence_history: PASS\n";
     return g_failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }

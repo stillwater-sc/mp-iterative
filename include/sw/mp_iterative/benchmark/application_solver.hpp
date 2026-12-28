@@ -205,7 +205,7 @@ solve_outcome solve_application(const application_problem& p, krylov_method meth
             return control;
         } else {
             const double b_norm = static_cast<double>(mtl::two_norm(b));
-            return observing_iteration(control, [&x, observe, b_norm](int k, T r) {
+            return observing_iteration(control, [&x, observe, b_norm](int k, T r) mutable {
                 observe(k, static_cast<const vector&>(x), relative(static_cast<double>(r), b_norm));
             });
         }
