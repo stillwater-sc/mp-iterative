@@ -483,11 +483,14 @@ int main(int argc, char* argv[]) try {
         for (const double v : field) iterates << ',' << v;
         iterates << '\n';
     };
+    const auto one_file_each = [&] {
+        const auto &a = cl.text("--trace"), &b = cl.text("--iterates");
+        if (std::filesystem::exists(a) && std::filesystem::exists(b) && std::filesystem::equivalent(a, b))
+            throw std::invalid_argument("--trace and --iterates need a file each");
+    };
+    one_file_each();          // before a file that is there is overwritten
     open(trace, "--trace");
-    // The first file exists by now, so this also sees the same file by another name.
-    if (trace.is_open() && std::filesystem::exists(cl.text("--iterates"))
-        && std::filesystem::equivalent(cl.text("--trace"), cl.text("--iterates")))
-        throw std::invalid_argument("--trace and --iterates need a file each");
+    one_file_each();          // a new file has a name only now
     open(iterates, "--iterates");
     if (iterates.is_open()) {
         iterates.precision(17);
