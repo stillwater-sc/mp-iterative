@@ -1,0 +1,362 @@
+#pragma once
+// mp-iterative benchmarking -- run one application problem in one arithmetic.
+//
+// solve_application<T, Accumulator> casts the system to T, solves it with any
+// of MTL5's ten Krylov methods, and judges the answer against the double
+// system: the relative residual, and the error against a reference solution
+// obtained by iterative refinement with long double residuals.
+
+#include <algorithm>
+#include <chrono>
+#include <limits>
+#include <cmath>
+#include <cstddef>
+#include <memory>
+#include <stdexcept>
+#include <type_traits>
+#include <vector>
+
+#include <mtl/itl/iteration/basic_iteration.hpp>
+#include <mtl/itl/krylov/bicg.hpp>
+#include <mtl/itl/krylov/bicgstab.hpp>
+#include <mtl/itl/krylov/bicgstab_ell.hpp>
+#include <mtl/itl/krylov/cg.hpp>
+#include <mtl/itl/krylov/cgs.hpp>
+#include <mtl/itl/krylov/gmres.hpp>
+#include <mtl/itl/krylov/idr_s.hpp>
+#include <mtl/itl/krylov/minres.hpp>
+#include <mtl/itl/krylov/pow2_rescale.hpp>
+#include <mtl/itl/krylov/qmr.hpp>
+#include <mtl/itl/krylov/tfqmr.hpp>
+#include <mtl/itl/pc/ic_0.hpp>
+#include <mtl/itl/pc/ilu_0.hpp>
+#include <mtl/operation/mult.hpp>
+#include <mtl/operation/operators.hpp>
+#include <mtl/operation/trans.hpp>
+
+#include <sw/mp_iterative/benchmark/application_problems.hpp>
+
+namespace sw::mp_iterative::benchmark {
+
+/// (A^T A + shift I) x without forming the product. The accumulator reaches
+/// both sparse products. Symmetric, so it is its own transpose.
+template <typename T, typename Accumulator>
+class normal_operator {
+public:
+    normal_operator(mtl::mat::compressed2D<T> A, mtl::mat::compressed2D<T> At, T shift)
+        : A_(std::move(A)), At_(std::move(At)), shift_(shift) {}
+
+    mtl::vec::dense_vector<T> operator*(const mtl::vec::dense_vector<T>& x) const {
+        mtl::vec::dense_vector<T> t(A_.num_rows()), y(x.size());
+        mtl::mult<Accumulator>(A_, x, t);
+        mtl::mult<Accumulator>(At_, t, y);
+        for (std::size_t i = 0; i < x.size(); ++i) y(i) += shift_ * x(i);
+        return y;
+    }
+    friend const normal_operator& trans(const normal_operator& a) { return a; }
+
+private:
+    mtl::mat::compressed2D<T> A_, At_;
+    T shift_;
+};
+
+/// The preconditioners the applications use, chosen at run time.
+template <typename T>
+class application_precond {
+public:
+    using matrix = mtl::mat::compressed2D<T>;
+
+    application_precond(const application_problem& p, precond kind, const matrix* A) {
+        if (kind == precond::jacobi) {
+            inv_.resize(p.n());
+            for (std::size_t i = 0; i < p.n(); ++i)
+                inv_[i] = T(1) / T(p.diag.empty() ? p.A.diagonal(i) : p.diag[i]);
+        } else if (kind == precond::ic0) {
+            ic_ = std::make_unique<mtl::itl::pc::ic_0<T>>(*A);
+        } else if (kind == precond::ilu0) {
+            ilu_ = std::make_unique<mtl::itl::pc::ilu_0<T>>(*A);
+        }
+    }
+
+    template <typename X, typename B>
+    void solve(X& x, const B& b) const {
+        if (ic_) ic_->solve(x, b);
+        else if (ilu_) ilu_->solve(x, b);
+        else diagonal(x, b);
+    }
+    template <typename X, typename B>
+    void adjoint_solve(X& x, const B& b) const {
+        if (ic_) ic_->adjoint_solve(x, b);
+        else if (ilu_) ilu_->adjoint_solve(x, b);
+        else diagonal(x, b);
+    }
+
+private:
+    template <typename X, typename B>
+    void diagonal(X& x, const B& b) const {
+        for (std::size_t i = 0; i < b.size(); ++i) x(i) = inv_.empty() ? T(b(i)) : T(inv_[i] * b(i));
+    }
+    std::vector<T> inv_;
+    std::unique_ptr<mtl::itl::pc::ic_0<T>> ic_;
+    std::unique_ptr<mtl::itl::pc::ilu_0<T>> ilu_;
+};
+
+/// A preconditioner factored and applied in P inside a solve in T. Each vector
+/// is scaled by a power of two to a largest entry in [1, 2) on the way in, and
+/// scaled back on the way out, so P needs precision but not T's range.
+template <typename P, typename T>
+class low_precision_precond {
+public:
+    low_precision_precond(const application_problem& p, precond kind, const mtl::mat::compressed2D<P>* A)
+        : M_(p, kind, A), in_(p.n()), out_(p.n()) {}
+
+    template <typename X, typename B> void solve(X& x, const B& b) const {
+        apply(x, b, [this] { M_.solve(out_, in_); });
+    }
+    template <typename X, typename B> void adjoint_solve(X& x, const B& b) const {
+        apply(x, b, [this] { M_.adjoint_solve(out_, in_); });
+    }
+
+private:
+    template <typename X, typename B, typename F>
+    void apply(X& x, const B& b, F f) const {
+        const int e = mtl::itl::detail::max_abs_exponent(b);
+        for (std::size_t i = 0; i < in_.size(); ++i)
+            in_(i) = P(static_cast<double>(mtl::itl::detail::by_pow2(T(b(i)), -e)));
+        f();
+        for (std::size_t i = 0; i < in_.size(); ++i)
+            x(i) = mtl::itl::detail::by_pow2(T(static_cast<double>(out_(i))), e);
+    }
+    application_precond<P> M_;
+    mutable mtl::vec::dense_vector<P> in_, out_;
+};
+
+struct solve_outcome {
+    int iterations = 0;
+    int error_code = 0;          ///< MTL5's: 0 converged, 1 at the limit, 2.. breakdown
+    double seconds = 0;          ///< the solve alone, without assembly and factorization
+    double residual = 0;         ///< ||b - A x|| / ||b||, for the double system
+    std::vector<double> x;
+};
+
+/// rhs - A x for the double system, accumulated in long double.
+inline std::vector<double> double_residual(const application_problem& p, const std::vector<long double>& x,
+                                           const std::vector<double>& rhs) {
+    std::vector<double> r(p.n());
+    if (!p.normal_equations) {
+        for (std::size_t i = 0; i < p.n(); ++i) {
+            long double s = rhs[i];
+            for (const auto& [j, v] : p.A.row(i)) s -= static_cast<long double>(v) * x[j];
+            r[i] = static_cast<double>(s);
+        }
+        return r;
+    }
+    std::vector<long double> y(p.n());
+    for (std::size_t j = 0; j < p.n(); ++j) y[j] = rhs[j] - p.shift * x[j];
+    for (std::size_t i = 0; i < p.A.num_rows(); ++i) {
+        long double t = 0;
+        for (const auto& [j, v] : p.A.row(i)) t += static_cast<long double>(v) * x[j];
+        for (const auto& [j, v] : p.A.row(i)) y[j] -= static_cast<long double>(v) * t;
+    }
+    for (std::size_t j = 0; j < p.n(); ++j) r[j] = static_cast<double>(y[j]);
+    return r;
+}
+
+inline double norm2(const std::vector<double>& v) {
+    long double s = 0;
+    for (double a : v) s += static_cast<long double>(a) * a;
+    return static_cast<double>(std::sqrt(s));
+}
+
+/// value / scale, or the absolute value when the scale is zero.
+inline double relative(double value, double scale) { return scale > 0 ? value / scale : value; }
+
+/// Solve A x = rhs with an explicit method, parameter and preconditioner, the
+/// latter in PrecondT. The normal equations are only solved without one: p.A is
+/// the projector there, not the matrix a preconditioner would approximate.
+template <typename T, typename Accumulator = void, typename PrecondT = T>
+solve_outcome solve_application(const application_problem& p, krylov_method method, int param, precond pc,
+                                double rtol, int max_iterations, const std::vector<double>& rhs) {
+    if constexpr (!std::is_same_v<T, PrecondT>)   // no preconditioner: nothing to round to PrecondT
+        if (pc == precond::none) return solve_application<T, Accumulator, T>(p, method, param, pc, rtol, max_iterations, rhs);
+    using vector = mtl::vec::dense_vector<T>;
+    if (p.normal_equations && pc != precond::none)
+        throw std::invalid_argument(p.name + ": the normal equations take no preconditioner");
+    const std::size_t n = p.n();
+    const auto A = p.A.matrix<T>();
+    const auto M = [&] {
+        if constexpr (std::is_same_v<T, PrecondT>) {
+            return application_precond<T>(p, pc, &A);
+        } else {
+            const auto Ap = p.A.matrix<PrecondT>();
+            return low_precision_precond<PrecondT, T>(p, pc, &Ap);
+        }
+    }();
+    vector b(n), x(n, T(0));
+    for (std::size_t i = 0; i < n; ++i) b(i) = T(rhs[i]);
+    mtl::itl::basic_iteration<T> iter(b, max_iterations, T(rtol));
+
+    const auto run = [&](const auto& op) {
+        using mtl::itl::idrs_options;
+        switch (method) {
+            case krylov_method::cg:           mtl::itl::cg<Accumulator>(op, x, b, M, iter); break;
+            case krylov_method::minres:       mtl::itl::minres<Accumulator>(op, x, b, M, iter); break;
+            case krylov_method::gmres:        mtl::itl::gmres<Accumulator>(op, x, b, M, iter, param); break;
+            case krylov_method::bicg:         mtl::itl::bicg<Accumulator>(op, x, b, M, iter); break;
+            case krylov_method::cgs:          mtl::itl::cgs<Accumulator>(op, x, b, M, iter); break;
+            case krylov_method::bicgstab:     mtl::itl::bicgstab<Accumulator>(op, x, b, M, iter); break;
+            case krylov_method::bicgstab_ell: mtl::itl::bicgstab_ell<Accumulator>(op, x, b, M, iter, static_cast<std::size_t>(param)); break;
+            case krylov_method::idr_s:        mtl::itl::idr_s<Accumulator>(op, x, b, M, iter, static_cast<std::size_t>(param)); break;
+            case krylov_method::qmr:          mtl::itl::qmr<Accumulator>(op, x, b, M, iter); break;
+            case krylov_method::tfqmr:        mtl::itl::tfqmr<Accumulator>(op, x, b, M, iter); break;
+        }
+    };
+    using clock = std::chrono::steady_clock;
+    clock::time_point start, stop;
+    if (p.normal_equations) {
+        assembly t(p.A.num_cols(), p.A.num_rows());
+        for (std::size_t i = 0; i < p.A.num_rows(); ++i)
+            for (const auto& [j, v] : p.A.row(i)) t.add(j, i, v);
+        const normal_operator<T, Accumulator> op(A, t.matrix<T>(), T(p.shift));
+        start = clock::now();
+        run(op);
+        stop = clock::now();
+    } else {
+        start = clock::now();
+        run(A);
+        stop = clock::now();
+    }
+    solve_outcome out;
+    out.seconds = std::chrono::duration<double>(stop - start).count();
+    out.iterations = iter.iterations();
+    out.error_code = iter.error_code();
+    out.x.resize(n);
+    std::vector<long double> xl(n);
+    for (std::size_t i = 0; i < n; ++i) xl[i] = out.x[i] = static_cast<double>(x(i));
+    out.residual = relative(norm2(double_residual(p, xl, rhs)), norm2(rhs));
+    return out;
+}
+
+/// Solve the problem's own system with the method it leads with.
+template <typename T, typename Accumulator = void>
+solve_outcome solve_application(const application_problem& p, double rtol, int max_iterations) {
+    return solve_application<T, Accumulator>(p, p.method, p.param, p.pc, rtol, max_iterations, p.b);
+}
+
+/// Iterations double takes to rtol, the yardstick of the probes. Throws when it does not get there.
+inline int double_iterations(const application_problem& p, double rtol, int max_iterations = 20000) {
+    const auto o = solve_application<double>(p, rtol, max_iterations);
+    if (o.error_code != 0) throw std::runtime_error(p.name + ": double did not converge to the tolerance");
+    return o.iterations;
+}
+
+/// Remove the free constants of a singular system, so that errors compare.
+inline void remove_nullspace(const application_problem& p, std::vector<double>& x) {
+    for (const auto& [lo, hi] : p.nullspace) {
+        long double mean = 0;
+        for (std::size_t i = lo; i < hi; ++i) mean += x[i];
+        mean /= static_cast<long double>(hi - lo);
+        for (std::size_t i = lo; i < hi; ++i) x[i] = static_cast<double>(x[i] - mean);
+    }
+}
+
+struct refinement_outcome {
+    int outer = 0;               ///< corrections applied
+    int inner = 0;               ///< Krylov iterations in the low precision, in total
+    double residual = 0;
+    bool converged = false;
+};
+
+/// Iterative refinement: double residuals and updates around Krylov solves
+/// wholly in T, each to `inner_rtol`. The right-hand side of each inner solve
+/// has unit norm, so T needs no range. Gives up when a correction fails to
+/// halve the residual, or after `max_inner` Krylov iterations in total.
+template <typename T, typename Accumulator = void>
+refinement_outcome refine(const application_problem& p, double rtol, double inner_rtol, int max_inner) {
+    refinement_outcome out;
+    std::vector<long double> x(p.n(), 0.0L);
+    const double b_norm = norm2(p.b);
+    double r_norm = b_norm;
+    auto r = p.b;
+    while (true) {
+        out.residual = relative(r_norm, b_norm);
+        out.converged = out.residual <= rtol;
+        if (out.converged || out.inner >= max_inner) return out;
+        auto unit = r;
+        for (double& v : unit) v /= r_norm;
+        const auto d = solve_application<T, Accumulator>(p, p.method, p.param, p.pc, inner_rtol, max_inner - out.inner, unit);
+        ++out.outer;
+        out.inner += d.iterations;
+        for (std::size_t i = 0; i < p.n(); ++i) x[i] = static_cast<double>(x[i] + r_norm * d.x[i]);
+        r = double_residual(p, x, p.b);
+        const double next = norm2(r);
+        if (!(next < 0.5 * r_norm)) {
+            out.residual = relative(next, b_norm);
+            out.converged = out.residual <= rtol;
+            return out;
+        }
+        r_norm = next;
+    }
+}
+
+/// Reference solution: double solves inside a long double residual loop, until
+/// the correction is at the last place of a double. Throws when a problem is
+/// too ill-conditioned for that to contract. Where long double is double
+/// (MSVC), it is only as good as double.
+inline std::vector<double> reference_solution(const application_problem& p, int max_iterations = 20000) {
+    std::vector<long double> x(p.n(), 0.0L);
+    double previous = std::numeric_limits<double>::infinity();
+    bool converged = false;
+    for (int pass = 0; pass < 12; ++pass) {
+        auto r = double_residual(p, x, p.b);
+        remove_nullspace(p, r);   // symmetric: the range is orthogonal to the free constants
+        if (norm2(r) == 0) { converged = true; break; }
+        auto inner = solve_application<double>(p, p.method, p.param, p.pc, 1e-9, max_iterations, r);
+        if (inner.error_code != 0) break;
+        auto& d = inner.x;
+        remove_nullspace(p, d);
+        std::vector<double> xd(p.n());
+        for (std::size_t i = 0; i < p.n(); ++i) { x[i] += d[i]; xd[i] = static_cast<double>(x[i]); }
+        const double change = relative(norm2(d), norm2(xd));
+        // At the last place, or as far as double corrections go.
+        if (change < 1e-15 || (change >= previous && change <= 1e-12)) { converged = true; break; }
+        if (!(change < previous)) break;
+        previous = change;
+    }
+    if (!converged) throw std::runtime_error(p.name + ": the reference solution did not converge");
+    std::vector<double> out(p.n());
+    for (std::size_t i = 0; i < p.n(); ++i) out[i] = static_cast<double>(x[i]);
+    remove_nullspace(p, out);
+    return out;
+}
+
+/// ||x - reference|| / ||reference||, free constants removed.
+inline double forward_error(const application_problem& p, std::vector<double> x, const std::vector<double>& reference) {
+    remove_nullspace(p, x);
+    for (std::size_t i = 0; i < x.size(); ++i) x[i] -= reference[i];
+    return relative(norm2(x), norm2(reference));
+}
+
+/// max_i |x_i - ref_i| / |ref_i|: what matters when the solution spans decades.
+inline double componentwise_error(const application_problem& p, std::vector<double> x, const std::vector<double>& reference) {
+    remove_nullspace(p, x);
+    double e = 0;
+    for (std::size_t i = 0; i < x.size(); ++i) {
+        if (std::isnan(x[i])) return x[i];
+        if (reference[i] == 0) continue;
+        const double c = std::abs((x[i] - reference[i]) / reference[i]);
+        if (std::isnan(c)) return c;
+        e = std::max(e, c);
+    }
+    return e;
+}
+
+/// The size the cost model sees. One application of A^T A + shift I is two
+/// sparse products and a vector update.
+inline problem_shape shape_of(const application_problem& p) {
+    const double nnz = static_cast<double>(p.A.nnz()), n = static_cast<double>(p.n());
+    if (p.normal_equations) return {n, 2 * nnz, static_cast<double>(p.A.num_rows()) + n, n};
+    return {n, nnz, n, 0};
+}
+
+} // namespace sw::mp_iterative::benchmark

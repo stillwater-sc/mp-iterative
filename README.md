@@ -59,6 +59,7 @@ applications/
   stationary/{jacobi,gauss_seidel,sor}_precision/  # residual per number type x strategy
 benchmarks/                        # measurement drivers (MPITERATIVE_BUILD_BENCHMARKS=ON)
   stationary/                      #   benchmark_{jacobi,gauss_seidel,sor}: CSV sweeps
+  krylov/                          #   ten application problems across precisions; run-time estimates
 include/sw/mp_iterative/           # shared composition-layer headers
   accumulator_strategies.hpp       #   naive/fma/quire capability gating
   benchmark/                       #   harness: problems, matrix_source, reference, metrics, runner
@@ -68,6 +69,7 @@ tests/
   krylov/                          # CG/BiCGSTAB/GMRES with quire accumulation
   benchmark/                       # harness unit tests (+ data/ Matrix Market fixture)
   multigrid/                       # (no tests yet)
+docs/applications/                 # ten applications of Krylov methods, and what precision they need
 docs/roadmap.md                    # milestones and known integration work
 docs/benchmarks-stationary.md      # first mixed-precision characterization report
 ```

@@ -1,0 +1,530 @@
+#pragma once
+// mp-iterative benchmarking -- the linear systems of the ten Krylov
+// applications described in docs/applications/.
+//
+// Each generator assembles, in double, a small but honest instance of the
+// system its application solves: the same discretization, symmetry class and
+// source of ill-conditioning. They are the prototypes the application epics
+// start from, and what benchmarks/krylov/application_probe measures. `m` is the
+// number of grid cells per dimension.
+//
+// The two 2D problems come first; the other eight are 3D.
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <functional>
+#include <map>
+#include <random>
+#include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include <mtl/mat/compressed2D.hpp>
+#include <mtl/mat/inserter.hpp>
+#include <mtl/vec/dense_vector.hpp>
+
+#include <sw/mp_iterative/benchmark/cost_model.hpp>
+#include <sw/mp_iterative/benchmark/problems.hpp>
+
+namespace sw::mp_iterative::benchmark {
+
+/// A sparse matrix under assembly; duplicate entries add.
+class assembly {
+public:
+    assembly(std::size_t rows, std::size_t cols) : cols_(cols), rows_(rows) {}
+    void add(std::size_t i, std::size_t j, double v) { rows_[i][j] += v; }
+
+    std::size_t num_rows() const { return rows_.size(); }
+    std::size_t num_cols() const { return cols_; }
+    std::size_t nnz() const {
+        std::size_t c = 0;
+        for (const auto& r : rows_) c += r.size();
+        return c;
+    }
+    const std::map<std::size_t, double>& row(std::size_t i) const { return rows_[i]; }
+    double diagonal(std::size_t i) const {
+        const auto it = rows_[i].find(i);
+        return it == rows_[i].end() ? 0.0 : it->second;
+    }
+
+    template <typename T>
+    mtl::mat::compressed2D<T> matrix() const {
+        mtl::mat::compressed2D<T> A(num_rows(), num_cols());
+        {   // the inserter writes A when it is destroyed, so before the return
+            mtl::mat::inserter<mtl::mat::compressed2D<T>> ins(A);
+            for (std::size_t i = 0; i < num_rows(); ++i)
+                for (const auto& [j, v] : rows_[i]) ins[i][j] << T(v);
+        }
+        return A;
+    }
+
+private:
+    std::size_t cols_;
+    std::vector<std::map<std::size_t, double>> rows_;
+};
+
+struct application_problem {
+    std::string name;
+    assembly A;                       ///< the operator; for tomography, the projector
+    std::vector<double> b;            ///< right-hand side
+    krylov_method method;             ///< the solver the application leads with
+    int param = 0;
+    precond pc = precond::none;
+    std::vector<double> diag{};       ///< Jacobi diagonal when it is not A's own
+    std::vector<std::pair<std::size_t, std::size_t>> nullspace{};  ///< index ranges whose constant is free
+    bool normal_equations = false;    ///< solve (A^T A + shift I) x = b, matrix-free
+    double shift = 0;
+    std::array<std::size_t, 3> grid{};  ///< cells of the field below (nz = 1 in 2D)
+    std::size_t field_offset = 0;     ///< where the plotted scalar field starts in x
+    std::size_t field_stride = 1;
+
+    std::size_t n() const { return b.size(); }
+};
+
+namespace detail {
+
+struct grid3 {
+    std::size_t nx, ny, nz;
+    std::size_t size() const { return nx * ny * nz; }
+    std::size_t operator()(std::size_t i, std::size_t j, std::size_t k) const { return (k * ny + j) * nx + i; }
+};
+
+/// Calls f(cell, neighbour) once per interior face, the neighbour on the high side.
+template <typename F>
+void for_each_face(const grid3& g, F f) {
+    for (std::size_t k = 0; k < g.nz; ++k)
+        for (std::size_t j = 0; j < g.ny; ++j)
+            for (std::size_t i = 0; i < g.nx; ++i) {
+                if (i + 1 < g.nx) f(std::array{i, j, k}, std::array{i + 1, j, k}, 0);
+                if (j + 1 < g.ny) f(std::array{i, j, k}, std::array{i, j + 1, k}, 1);
+                if (k + 1 < g.nz) f(std::array{i, j, k}, std::array{i, j, k + 1}, 2);
+            }
+}
+
+/// Bernoulli function x / (e^x - 1), the Scharfetter-Gummel weight.
+inline double bernoulli(double x) { return std::abs(x) < 1e-8 ? 1 - x / 2 : x / std::expm1(x); }
+
+} // namespace detail
+
+// --- 1. 2D heat: a chip, its interface layer and a finned heat sink ---
+
+/// Steady conduction, conductivity 0.026 (air) to 400 W/mK (copper); two hot
+/// spots in the die, ambient at the fin tips. SPD, 5-point.
+inline application_problem heat_sink_2d(std::size_t m) {
+    const detail::grid3 g{m, m, 1};
+    std::vector<double> k(g.size());
+    std::vector<double> q(g.size(), 0.0);
+    for (std::size_t j = 0; j < m; ++j)
+        for (std::size_t i = 0; i < m; ++i) {
+            const double x = (i + 0.5) / m, y = (j + 0.5) / m;
+            double c = 0.026;                                               // air between the fins
+            if (y < 0.15) c = 150;                                          // silicon die
+            else if (y < 0.20) c = 5;                                       // thermal interface
+            else if (y < 0.35) c = 400;                                     // copper base
+            else if (static_cast<int>(x * 10) % 2 == 0) c = 400;            // fins
+            k[g(i, j, 0)] = c;
+            if ((j == 0 || y < 0.05) && ((x > 0.2 && x < 0.35) || (x > 0.6 && x < 0.7))) q[g(i, j, 0)] = 1e4;
+        }
+    application_problem p{"heat_sink_2d", assembly(g.size(), g.size()), q, krylov_method::cg, 0, precond::jacobi};
+    const double h = 1.0 / m;
+    for (auto& v : p.b) v *= h * h;
+    detail::for_each_face(g, [&](auto a, auto b, int) {
+        const std::size_t r = g(a[0], a[1], a[2]), s = g(b[0], b[1], b[2]);
+        const double t = 2 * k[r] * k[s] / (k[r] + k[s]);
+        p.A.add(r, r, t); p.A.add(s, s, t); p.A.add(r, s, -t); p.A.add(s, r, -t);
+    });
+    for (std::size_t i = 0; i < m; ++i) p.A.add(g(i, m - 1, 0), g(i, m - 1, 0), 2 * k[g(i, m - 1, 0)]);
+    p.grid = {m, m, 1};
+    return p;
+}
+
+// --- 2. 2D double glazing: heat carried by a recirculating flow ---
+
+/// -eps lap u + w . grad u = 0 on (-1,1)^2, w = (2y(1-x^2), -2x(1-y^2)), a hot
+/// wall at x = 1. First-order upwind: nonsymmetric M-matrix.
+inline application_problem double_glazing_2d(std::size_t m, double eps = 1.0 / 200) {
+    const detail::grid3 g{m, m, 1};
+    const double h = 2.0 / m;
+    application_problem p{"double_glazing_2d", assembly(g.size(), g.size()),
+                          std::vector<double>(g.size(), 0.0), krylov_method::gmres, 30, precond::ilu0};
+    const auto wx = [](double x, double y) { return 2 * y * (1 - x * x); };
+    const auto wy = [](double x, double y) { return -2 * x * (1 - y * y); };
+    detail::for_each_face(g, [&](auto a, auto b, int d) {
+        const std::size_t r = g(a[0], a[1], 0), s = g(b[0], b[1], 0);
+        const double x = -1 + h * (a[0] + (d == 0 ? 1.0 : 0.5)), y = -1 + h * (a[1] + (d == 1 ? 1.0 : 0.5));
+        const double f = h * (d == 0 ? wx(x, y) : wy(x, y));   // flux r -> s
+        p.A.add(r, r, eps + std::max(f, 0.0));  p.A.add(r, s, -eps + std::min(f, 0.0));
+        p.A.add(s, s, eps - std::min(f, 0.0));  p.A.add(s, r, -eps - std::max(f, 0.0));
+    });
+    for (std::size_t j = 0; j < m; ++j)
+        for (std::size_t i = 0; i < m; ++i) {
+            const std::size_t r = g(i, j, 0);
+            const int walls = (i == 0) + (i + 1 == m) + (j == 0) + (j + 1 == m);
+            p.A.add(r, r, 2 * eps * walls);
+            if (i + 1 == m) p.b[r] += 2 * eps;
+        }
+    p.grid = {m, m, 1};
+    return p;
+}
+
+// --- 3. 3D reservoir: Darcy flow through layered, channelled rock ---
+
+/// Harmonic-mean transmissibilities over a permeability field that spans about
+/// ten decades; an injector and four producers at fixed pressure. SPD, 7-point.
+inline application_problem reservoir_3d(std::size_t m) {
+    const detail::grid3 g{m, m, m};
+    std::mt19937 gen(7);
+    const auto normal = [&gen] {   // Box-Muller, the same on every standard library
+        const double u = (gen() + 1.0) / 4294967297.0, v = gen() / 4294967296.0;
+        return std::sqrt(-2 * std::log(u)) * std::cos(2 * pi * v);
+    };
+    std::vector<double> k(g.size());
+    for (std::size_t z = 0; z < m; ++z) {
+        const double layer = 2.5 * normal();
+        for (std::size_t y = 0; y < m; ++y)
+            for (std::size_t x = 0; x < m; ++x) {
+                double lk = layer + 1.5 * normal();
+                const double c = 0.5 * m + 0.25 * m * std::sin(2 * pi * x / m + 0.5 * z);
+                if (z % 4 < 2 && std::abs(y - c) < 1.0) lk = 7;                        // sand channel
+                if (z == m / 2 && !(x < m / 4 && y < m / 4)) lk = -12;                 // shale barrier
+                k[g(x, y, z)] = std::exp(lk);
+            }
+    }
+    application_problem p{"reservoir_3d", assembly(g.size(), g.size()),
+                          std::vector<double>(g.size(), 0.0), krylov_method::cg, 0, precond::ic0};
+    detail::for_each_face(g, [&](auto a, auto b, int d) {
+        const std::size_t r = g(a[0], a[1], a[2]), s = g(b[0], b[1], b[2]);
+        const double t = (d == 2 ? 0.1 : 1.0) * 2 * k[r] * k[s] / (k[r] + k[s]);
+        p.A.add(r, r, t); p.A.add(s, s, t); p.A.add(r, s, -t); p.A.add(s, r, -t);
+    });
+    const auto well = [&](std::size_t x, std::size_t y, double pressure) {
+        for (std::size_t z = 0; z < m; ++z) {
+            const std::size_t r = g(x, y, z);
+            p.A.add(r, r, k[r]);
+            p.b[r] += k[r] * pressure;
+        }
+    };
+    well(m / 2, m / 2, 1.0);
+    well(0, 0, 0.0); well(m - 1, 0, 0.0); well(0, m - 1, 0.0); well(m - 1, m - 1, 0.0);
+    p.grid = {m, m, m};
+    return p;
+}
+
+// --- 4. 3D elasticity: a loaded cantilever ---
+
+/// Stiffness of the unit-cube trilinear hexahedron, E = 1, by 2x2x2 Gauss.
+inline std::array<std::array<double, 24>, 24> hex_stiffness(double nu) {
+    std::array<std::array<double, 24>, 24> K{};
+    const double lambda = nu / ((1 + nu) * (1 - 2 * nu)), mu = 1 / (2 * (1 + nu));
+    const double gp = 0.5 / std::sqrt(3.0);
+    for (int q = 0; q < 8; ++q) {
+        const std::array<double, 3> x{0.5 + (q & 1 ? gp : -gp), 0.5 + (q & 2 ? gp : -gp), 0.5 + (q & 4 ? gp : -gp)};
+        std::array<std::array<double, 3>, 8> dN{};
+        for (int a = 0; a < 8; ++a)
+            for (int d = 0; d < 3; ++d) {
+                double v = 1;
+                for (int e = 0; e < 3; ++e) {
+                    const bool hi = (a >> e) & 1;
+                    v *= e == d ? (hi ? 1.0 : -1.0) : (hi ? x[e] : 1 - x[e]);
+                }
+                dN[a][d] = v;
+            }
+        for (int a = 0; a < 8; ++a)
+            for (int b = 0; b < 8; ++b) {
+                double dot = 0;
+                for (int d = 0; d < 3; ++d) dot += dN[a][d] * dN[b][d];
+                for (int i = 0; i < 3; ++i)
+                    for (int j = 0; j < 3; ++j)
+                        K[3 * a + i][3 * b + j] += 0.125 * (lambda * dN[a][i] * dN[b][j] + mu * dN[a][j] * dN[b][i]
+                                                            + (i == j ? mu * dot : 0.0));
+            }
+    }
+    return K;
+}
+
+/// A 3:1:1 beam clamped at x = 0 and pulled down at its tip, with soft (E =
+/// 1e-3) spherical pores. Up to 81 entries per row; SPD; `nu` near 0.5 locks it.
+/// Every element has the stiffness of a unit cube, so the displacement is in
+/// units of the element size: a common factor changes neither the iterations nor
+/// the relative residual, but compare deflections across m only after scaling.
+inline application_problem elasticity_3d(std::size_t m, double nu = 0.3) {
+    const detail::grid3 e{3 * m, m, m};
+    const detail::grid3 g{3 * m, m + 1, m + 1};   // free nodes: the plane x = 0 is clamped
+    const auto K = hex_stiffness(nu);
+    application_problem p{"elasticity_3d", assembly(3 * g.size(), 3 * g.size()),
+                          std::vector<double>(3 * g.size(), 0.0), krylov_method::cg, 0, precond::jacobi};
+    for (std::size_t z = 0; z < e.nz; ++z)
+        for (std::size_t y = 0; y < e.ny; ++y)
+            for (std::size_t x = 0; x < e.nx; ++x) {
+                const double u = std::fmod((x + 0.5) / m, 1.0) - 0.5, v = (y + 0.5) / m - 0.5, w = (z + 0.5) / m - 0.5;
+                const double E = u * u + v * v + w * w < 0.09 ? 1e-3 : 1.0;
+                std::array<std::ptrdiff_t, 8> node{};
+                for (std::size_t a = 0; a < 8; ++a) {
+                    const std::size_t nx = x + (a & 1), ny = y + ((a >> 1) & 1), nz = z + ((a >> 2) & 1);
+                    node[a] = nx == 0 ? -1 : static_cast<std::ptrdiff_t>(g(nx - 1, ny, nz));
+                }
+                for (int r = 0; r < 24; ++r)
+                    for (int s = 0; s < 24; ++s)
+                        if (node[r / 3] >= 0 && node[s / 3] >= 0)
+                            p.A.add(3 * static_cast<std::size_t>(node[r / 3]) + r % 3,
+                                    3 * static_cast<std::size_t>(node[s / 3]) + s % 3, E * K[r][s]);
+            }
+    for (std::size_t z = 0; z < g.nz; ++z)
+        for (std::size_t y = 0; y < g.ny; ++y) p.b[3 * g(g.nx - 1, y, z) + 2] = -1e-3 / static_cast<double>(g.ny * g.nz);
+    p.grid = {g.nx, g.ny, g.nz};
+    p.field_offset = 2;
+    p.field_stride = 3;
+    return p;
+}
+
+// --- 5. 3D pressure projection: a buoyant plume in a closed box ---
+
+/// The pressure equation of an incompressible flow step, all walls solid: SPD
+/// but singular, the constant pressure is free. b is a velocity divergence.
+inline application_problem pressure_projection_3d(std::size_t m) {
+    const detail::grid3 g{m, m, m};
+    application_problem p{"pressure_projection_3d", assembly(g.size(), g.size()),
+                          std::vector<double>(g.size(), 0.0), krylov_method::cg, 0, precond::jacobi};
+    const auto up = [&](double x, double y, double z) {   // the unprojected rising plume
+        const double r2 = (x - 0.5) * (x - 0.5) + (y - 0.45) * (y - 0.45);
+        return std::exp(-40 * r2) * std::exp(-20 * (z - 0.35) * (z - 0.35));
+    };
+    const double h = 1.0 / m;
+    detail::for_each_face(g, [&](auto a, auto b, int d) {
+        const std::size_t r = g(a[0], a[1], a[2]), s = g(b[0], b[1], b[2]);
+        p.A.add(r, r, 1); p.A.add(s, s, 1); p.A.add(r, s, -1); p.A.add(s, r, -1);
+        if (d == 2) {
+            const double w = up((a[0] + 0.5) * h, (a[1] + 0.5) * h, (a[2] + 1.0) * h);
+            p.b[r] -= w;
+            p.b[s] += w;
+        }
+    });
+    p.nullspace = {{0, g.size()}};
+    p.grid = {m, m, m};
+    return p;
+}
+
+// --- 6. 3D Stokes: a lid-driven cavity of viscous fluid ---
+
+/// Staggered (MAC) velocities and pressure, [L G; G^T 0]: symmetric
+/// indefinite, one block with a zero diagonal. The preconditioner is
+/// diag(L) and the identity on the scaled pressure.
+inline application_problem stokes_3d(std::size_t m) {
+    const std::array<detail::grid3, 3> f{detail::grid3{m - 1, m, m}, detail::grid3{m, m - 1, m}, detail::grid3{m, m, m - 1}};
+    const detail::grid3 g{m, m, m};
+    const std::array<std::size_t, 4> off{0, f[0].size(), 2 * f[0].size(), 3 * f[0].size()};
+    const std::size_t n = off[3] + g.size();
+    application_problem p{"stokes_3d", assembly(n, n), std::vector<double>(n, 0.0), krylov_method::minres, 0, precond::jacobi};
+    for (int c = 0; c < 3; ++c) {
+        const auto& q = f[c];
+        const std::array<std::size_t, 3> dims{q.nx, q.ny, q.nz};
+        for (std::size_t k = 0; k < q.nz; ++k)
+            for (std::size_t j = 0; j < q.ny; ++j)
+                for (std::size_t i = 0; i < q.nx; ++i) {
+                    const std::size_t r = off[c] + q(i, j, k);
+                    const std::array<std::size_t, 3> at{i, j, k};
+                    double diag = 0;
+                    for (int d = 0; d < 3; ++d)
+                        for (int s = -1; s <= 1; s += 2) {
+                            const bool wall = s < 0 ? at[d] == 0 : at[d] + 1 == dims[d];
+                            diag += wall && d != c ? 2 : 1;   // a tangential wall is half a cell away
+                            if (!wall) {
+                                auto nb = at;
+                                nb[d] = s < 0 ? nb[d] - 1 : nb[d] + 1;
+                                p.A.add(r, off[c] + q(nb[0], nb[1], nb[2]), -1);
+                            } else if (c == 0 && d == 2 && s > 0) {
+                                p.b[r] += 2;                  // the lid moves in x
+                            }
+                        }
+                    p.A.add(r, r, diag);
+                    auto hi = at;
+                    ++hi[c];
+                    const std::size_t lo_p = off[3] + g(i, j, k), hi_p = off[3] + g(hi[0], hi[1], hi[2]);
+                    p.A.add(r, hi_p, 1);  p.A.add(hi_p, r, 1);
+                    p.A.add(r, lo_p, -1); p.A.add(lo_p, r, -1);
+                }
+    }
+    p.diag.resize(n, 1.0);
+    for (std::size_t i = 0; i < off[3]; ++i) p.diag[i] = p.A.diagonal(i);
+    p.nullspace = {{off[3], n}};
+    p.grid = {m, m, m};
+    p.field_offset = off[3];
+    return p;
+}
+
+// --- 7. 3D Helmholtz: a time-harmonic source in a lossy, layered medium ---
+
+/// -lap u - (1 + 0.1 i) k^2 u = f, split into real and imaginary parts:
+/// [R -S; S R], nonsymmetric and indefinite. k h = 0.7 in the slow layer.
+inline application_problem helmholtz_3d(std::size_t m) {
+    const detail::grid3 g{m, m, m};
+    const std::size_t N = g.size();
+    application_problem p{"helmholtz_3d", assembly(2 * N, 2 * N), std::vector<double>(2 * N, 0.0), krylov_method::idr_s, 4};
+    for (std::size_t z = 0; z < m; ++z)
+        for (std::size_t y = 0; y < m; ++y)
+            for (std::size_t x = 0; x < m; ++x) {
+                const std::size_t r = g(x, y, z);
+                const double kh = z < m / 2 ? 0.7 : 0.5, kh2 = kh * kh;
+                p.A.add(r, r, 6 - kh2);          p.A.add(r, N + r, 0.1 * kh2);
+                p.A.add(N + r, r, -0.1 * kh2);   p.A.add(N + r, N + r, 6 - kh2);
+            }
+    detail::for_each_face(g, [&](auto a, auto b, int) {
+        const std::size_t r = g(a[0], a[1], a[2]), s = g(b[0], b[1], b[2]);
+        for (std::size_t o : {std::size_t{0}, N}) { p.A.add(o + r, o + s, -1); p.A.add(o + s, o + r, -1); }
+    });
+    p.b[g(m / 3, m / 2, m / 3)] = 1.0;
+    p.grid = {m, m, m};
+    return p;
+}
+
+// --- 8. 3D semiconductor: electrons across a p-n junction ---
+
+/// Electron continuity in densities, Scharfetter-Gummel fluxes over a junction
+/// of `drop` thermal voltages, with recombination and a light spot. The
+/// solution spans about e^drop. `unit` is the density called 1, in cm^-3: 1 for
+/// raw densities, 1e17 (the doping) for the usual scaling. Nonsymmetric
+/// M-matrix.
+inline application_problem semiconductor_3d(std::size_t m, double drop = 28.0, double unit = 1.0) {
+    const detail::grid3 g{m, m, m};
+    application_problem p{"semiconductor_3d", assembly(g.size(), g.size()),
+                          std::vector<double>(g.size(), 0.0), krylov_method::bicgstab, 0, precond::ilu0};
+    const auto psi = [&](std::array<std::size_t, 3> c) {   // n-type well in a p-type block
+        const double x = (c[0] + 0.5) / m - 0.5, y = (c[1] + 0.5) / m - 0.5, z = (c[2] + 0.5) / m;
+        const double depth = 0.55 - 0.25 * std::exp(-12 * (x * x + y * y));
+        return drop / (1 + std::exp(-(z - depth) * 25));
+    };
+    detail::for_each_face(g, [&](auto a, auto b, int) {
+        const std::size_t r = g(a[0], a[1], a[2]), s = g(b[0], b[1], b[2]);
+        const double d = psi(b) - psi(a);
+        const double out = detail::bernoulli(d), in = detail::bernoulli(-d);
+        // flux r -> s = B(-(psi_s - psi_r)) n_r - B(psi_s - psi_r) n_s
+        p.A.add(r, r, in);  p.A.add(r, s, -out);
+        p.A.add(s, s, out); p.A.add(s, r, -in);
+    });
+    const double n_plus = 1e17 / unit, n_minus = n_plus * std::exp(-drop);
+    for (std::size_t z = 0; z < m; ++z)
+        for (std::size_t y = 0; y < m; ++y)
+            for (std::size_t x = 0; x < m; ++x) {
+                const std::size_t r = g(x, y, z);
+                p.A.add(r, r, 1e-3);                                         // recombination
+                p.b[r] += 1e-3 * n_plus * std::exp(psi({x, y, z}) - drop);   // equilibrium generation
+                if (z == 0)     { p.A.add(r, r, 2); p.b[r] += 2 * n_minus; }
+                if (z + 1 == m) { p.A.add(r, r, 2); p.b[r] += 2 * n_plus; }
+            }
+    p.b[g(m / 2, m / 2, m / 5)] += 1e8 / unit;                                     // absorbed light
+    p.grid = {m, m, m};
+    return p;
+}
+
+// --- 9. 3D quantum: one shift-and-invert step for an excited orbital ---
+
+/// (H - sigma I) x = b for hydrogen in a box, H = -1/2 lap - 1/r (Hartree
+/// units), sigma next to the 2p level: symmetric indefinite, nearly singular.
+inline application_problem quantum_orbital_3d(std::size_t m, double sigma = -0.13) {
+    const detail::grid3 g{m, m, m};
+    const double L = 24.0, h = L / m;
+    application_problem p{"quantum_orbital_3d", assembly(g.size(), g.size()),
+                          std::vector<double>(g.size(), 0.0), krylov_method::minres};
+    for (std::size_t z = 0; z < m; ++z)
+        for (std::size_t y = 0; y < m; ++y)
+            for (std::size_t x = 0; x < m; ++x) {
+                const double X = (x + 0.5) * h - L / 2, Y = (y + 0.5) * h - L / 2, Z = (z + 0.5) * h - L / 2;
+                const double r = std::max(std::sqrt(X * X + Y * Y + Z * Z), h / 2);   // odd m: a cell on the nucleus
+                const std::size_t i = g(x, y, z);
+                p.A.add(i, i, 3 / (h * h) - 1 / r - sigma);
+                p.b[i] = (Z + 0.3 * X + 0.5) * std::exp(-r / 3);   // a rough guess with p and s parts
+            }
+    detail::for_each_face(g, [&](auto a, auto b, int) {
+        const std::size_t r = g(a[0], a[1], a[2]), s = g(b[0], b[1], b[2]);
+        p.A.add(r, s, -0.5 / (h * h)); p.A.add(s, r, -0.5 / (h * h));
+    });
+    p.grid = {m, m, m};
+    return p;
+}
+
+// --- 10. 3D tomography: a volume from its projections ---
+
+/// The density the scan is of: a shell, two inclusions and a dense marker.
+inline double tomography_phantom(double x, double y, double z) {
+    const auto in = [&](double a, double b, double c, double r) {
+        return (x - a) * (x - a) + (y - b) * (y - b) + (z - c) * (z - c) < r * r;
+    };
+    double v = 0;
+    if (in(0, 0, 0, 0.85)) v = 1.0;
+    if (in(0, 0, 0, 0.70)) v = 0.3;
+    if (in(0.25, 0.1, 0.1, 0.25)) v = 0.8;
+    if (in(-0.3, -0.2, -0.2, 0.2)) v = 0.0;
+    if (in(-0.1, 0.35, 0.2, 0.12)) v = 2.0;
+    return v;
+}
+
+/// Parallel-beam rays about the z axis, sampled with bilinear weights, plus 1%
+/// noise. Solved as (A^T A + shift I) x = A^T d, so the condition number is
+/// the square of the projector's. `p.b` is A^T d.
+inline application_problem tomography_3d(std::size_t m, double shift = 1e-4) {
+    const detail::grid3 g{m, m, m};
+    const std::size_t angles = m;
+    assembly P(angles * m * m, g.size());
+    const double c = 0.5 * (static_cast<double>(m) - 1);
+    for (std::size_t a = 0; a < angles; ++a) {
+        const double th = pi * a / angles, ct = std::cos(th), st = std::sin(th);
+        for (std::size_t z = 0; z < m; ++z)
+            for (std::size_t u = 0; u < m; ++u)
+                for (std::size_t t = 0; t < m; ++t) {
+                    const double x = c + (u - c) * ct - (t - c) * st, y = c + (u - c) * st + (t - c) * ct;
+                    if (x < 0 || y < 0 || x > 2 * c || y > 2 * c) continue;
+                    const std::size_t i = std::min(static_cast<std::size_t>(x), m - 2), j = std::min(static_cast<std::size_t>(y), m - 2);
+                    const double fx = x - i, fy = y - j;
+                    const std::size_t ray = (a * m + z) * m + u;
+                    const double w[4] = {(1 - fx) * (1 - fy), fx * (1 - fy), (1 - fx) * fy, fx * fy};
+                    for (std::size_t q = 0; q < 4; ++q)
+                        if (w[q] > 1e-12) P.add(ray, g(i + (q & 1), j + (q >> 1), z), w[q] / m);
+                }
+    }
+    std::vector<double> b(g.size(), 0.0);
+    std::mt19937 gen(11);
+    for (std::size_t r = 0; r < P.num_rows(); ++r) {
+        double d = 0;
+        for (const auto& [j, w] : P.row(r)) {
+            const double x = (j % m - c) / (c + 0.5), y = (j / m % m - c) / (c + 0.5), z = (j / (m * m) - c) / (c + 0.5);
+            d += w * tomography_phantom(x, y, z);
+        }
+        d *= 1 + 0.01 * (2.0 * gen() / 4294967295.0 - 1);
+        for (const auto& [j, w] : P.row(r)) b[j] += w * d;
+    }
+    application_problem p{"tomography_3d", std::move(P), std::move(b), krylov_method::cg};
+    p.normal_equations = true;
+    p.shift = shift;
+    p.grid = {m, m, m};
+    return p;
+}
+
+/// All ten, at sizes an emulated type can solve in seconds to minutes.
+/// `scale` multiplies the grid cells per dimension; `only` keeps one problem.
+/// Throws std::invalid_argument for a scale outside (0, 100] or an unknown name.
+inline std::vector<std::pair<std::string, std::function<application_problem()>>> application_suite(double scale = 1.0,
+                                                                                                   const std::string& only = "all") {
+    if (!(scale > 0 && scale <= 100)) throw std::invalid_argument("the scale must be above 0 and at most 100");
+    const auto s = [scale](double m) { return std::max<std::size_t>(4, static_cast<std::size_t>(std::lround(m * scale))); };
+    std::vector<std::pair<std::string, std::function<application_problem()>>> suite{
+        {"heat_sink_2d",           [=] { return heat_sink_2d(s(48)); }},
+        {"double_glazing_2d",      [=] { return double_glazing_2d(s(48)); }},
+        {"reservoir_3d",           [=] { return reservoir_3d(s(16)); }},
+        {"elasticity_3d",          [=] { return elasticity_3d(s(6)); }},
+        {"pressure_projection_3d", [=] { return pressure_projection_3d(s(16)); }},
+        {"stokes_3d",              [=] { return stokes_3d(s(10)); }},
+        {"helmholtz_3d",           [=] { return helmholtz_3d(s(14)); }},
+        {"semiconductor_3d",       [=] { return semiconductor_3d(s(16)); }},
+        {"quantum_orbital_3d",     [=] { return quantum_orbital_3d(s(18)); }},
+        {"tomography_3d",          [=] { return tomography_3d(s(12)); }},
+    };
+    if (only == "all") return suite;
+    for (auto& entry : suite)
+        if (entry.first == only) return {entry};
+    throw std::invalid_argument("unknown problem: " + only);
+}
+
+} // namespace sw::mp_iterative::benchmark

@@ -9,3 +9,8 @@ mpiterative_add_test(test_metrics)
 mpiterative_add_test(test_matrix_source)
 target_compile_definitions(test_matrix_source PRIVATE
 	MPITERATIVE_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
+
+# The Krylov cost model's closed forms against MTL5's actual operation counts,
+# and the ten application problems (docs/applications/).
+mpiterative_add_test(test_cost_model)
+mpiterative_add_test(test_application_problems)
