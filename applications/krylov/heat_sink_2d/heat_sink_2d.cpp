@@ -15,26 +15,23 @@
 //   cost          run time predicted by the cost model, and measured
 //   precond       IC(0) stored in one precision and applied in another
 #include <algorithm>
-#include <cerrno>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
 #include <fstream>
-#include <map>
 #include <memory>
 #include <optional>
-#include <set>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
 #include <utility>
 #include <vector>
 
-#include <mtl/math/accumulator_traits.hpp>
-#include <sw/mp_iterative/accumulator_strategies.hpp>
+#include <sw/mp_iterative/benchmark/accumulator_choice.hpp>
 #include <sw/mp_iterative/benchmark/calibration.hpp>
+#include <sw/mp_iterative/benchmark/command_line.hpp>
 #include <sw/mp_iterative/benchmark/spd_solvers.hpp>
 #include <universal/number/cfloat/cfloat.hpp>
 #include <universal/number/posit/posit.hpp>
@@ -76,49 +73,6 @@ output     --trace FILE         CSV, one row per iteration
                                 and accumulators of cost, and the --ic0 options of
                                 precond can be narrowed to the one given
 )";
-
-/// Command line: --name value pairs, each name known and given once.
-class options {
-public:
-    options(int argc, char* argv[]) {
-        std::set<std::string> given;
-        for (int i = 1; i < argc; i += 2) {
-            const std::string key = argv[i];
-            const auto it = values_.find(key);
-            if (it == values_.end()) throw std::invalid_argument("unknown option: " + key);
-            if (i + 1 == argc) throw std::invalid_argument(key + " needs a value");
-            if (!given.insert(key).second) throw std::invalid_argument(key + " is given twice");
-            it->second = argv[i + 1];
-        }
-    }
-    const std::string& text(const std::string& key) const { return values_.at(key); }
-    /// For the options a study can narrow: empty when not given.
-    std::string text(const std::string& key, const std::string& otherwise) const {
-        return text(key).empty() ? otherwise : text(key);
-    }
-    double number(const std::string& key) const { return number(key, ""); }
-    double number(const std::string& key, const std::string& otherwise) const {
-        const std::string s = text(key, otherwise);
-        char* end = nullptr;
-        errno = 0;
-        const double v = std::strtod(s.c_str(), &end);
-        if (v == 0 && errno == ERANGE) throw std::invalid_argument(key + ": out of range: " + s);
-        if (s.empty() || *end != '\0' || !std::isfinite(v)) throw std::invalid_argument(key + ": not a number: " + s);
-        return v;
-    }
-    int count(const std::string& key, int limit, const std::string& otherwise = "") const {
-        const double v = number(key, otherwise);
-        if (v < 1 || v > limit || v != std::floor(v)) throw std::invalid_argument(key + ": must be a whole number from 1 to " + std::to_string(limit));
-        return static_cast<int>(v);
-    }
-
-private:
-    std::map<std::string, std::string> values_{
-        {"--grid", ""}, {"--k-die", "150"}, {"--k-interface", "5"}, {"--k-sink", "400"}, {"--k-air", "0.026"},
-        {"--power", "1e4"}, {"--width", "1"}, {"--fins", "5"}, {"--solver", "cg"}, {"--precond", "jacobi"},
-        {"--omega", "1"}, {"--type", ""}, {"--matvec", ""}, {"--dot", ""}, {"--ic0-store", ""}, {"--ic0-work", ""}, {"--ic0-scaled", ""}, {"--rtol", "1e-8"},
-        {"--max-iterations", "5000"}, {"--trace", ""}, {"--iterates", ""}, {"--study", ""}};
-};
 
 /// Calls f.template operator()<T>() for the type called `name`.
 template <typename F>
@@ -176,34 +130,8 @@ std::optional<bool> yes_or_no(const std::string& s) {
     return s == "yes";
 }
 
-/// Universal's exact accumulator for the types that have one here.
-template <typename T>
-struct exact { using type = quire_of_t<T>; };
-template <unsigned nbits, unsigned es, typename bt, bool sub, bool max, bool sat>
-struct exact<sw::universal::cfloat<nbits, es, bt, sub, max, sat>> {
-    using type = sw::universal::quire<sw::universal::cfloat<nbits, es, bt, sub, max, sat>>;
-};
-
-/// Calls f.template operator()<Accumulator>() for the strategy called `name`.
-template <typename T, typename F>
-auto with_accumulator(const std::string& name, F f) {
-    if (name == "naive") return f.template operator()<void>();
-    if (name == "fma") {
-        if constexpr (has_fused_multiply_add<T>) return f.template operator()<mtl::math::fma_accumulator<T>>();
-        else throw std::invalid_argument("this type has no fused multiply-add");
-    }
-    if (name == "quire") {
-        if constexpr (!std::is_void_v<typename exact<T>::type>) return f.template operator()<typename exact<T>::type>();
-        else throw std::invalid_argument("this type has no quire");
-    }
-    throw std::invalid_argument("unknown accumulation: " + name);
-}
-
 bool has_accumulator(const std::string& type, const std::string& name) {
-    return with_type(type, [&]<typename T>() {
-        if (name == "fma") return bool(has_fused_multiply_add<T>);
-        return name == "naive" || !std::is_void_v<typename exact<T>::type>;
-    });
+    return with_type(type, [&]<typename T>() { return accumulator_exists<T>(name); });
 }
 
 template <typename Observer>
@@ -356,7 +284,7 @@ void study_cost(const std::vector<std::size_t>& grids, const heat_sink_params& s
         auto limited = o;
         limited.max_iterations = 3 * base / 2;
         for (const auto& type : types) {
-            const auto rates = with_type(type, []<typename T>() { return calibrate<T, typename exact<T>::type>(); });
+            const auto rates = with_type(type, []<typename T>() { return calibrate<T, typename exact_accumulator<T>::type>(); });
             for (const auto& [a, d] : sums) {
                 if (!has_accumulator(type, a) || !has_accumulator(type, d)) continue;
                 const double each = predict_seconds(krylov_iteration_cost(krylov_method::cg, 0, shape_of(p), o.pc, a == "quire", d == "quire"), rates);
@@ -420,7 +348,11 @@ int main(int argc, char* argv[]) try {
         std::fputs(usage, stdout);
         return 0;
     }
-    const options cl(argc, argv);
+    const options cl(argc, argv, {
+        {"--grid", ""}, {"--k-die", "150"}, {"--k-interface", "5"}, {"--k-sink", "400"}, {"--k-air", "0.026"},
+        {"--power", "1e4"}, {"--width", "1"}, {"--fins", "5"}, {"--solver", "cg"}, {"--precond", "jacobi"},
+        {"--omega", "1"}, {"--type", ""}, {"--matvec", ""}, {"--dot", ""}, {"--ic0-store", ""}, {"--ic0-work", ""}, {"--ic0-scaled", ""}, {"--rtol", "1e-8"},
+        {"--max-iterations", "5000"}, {"--trace", ""}, {"--iterates", ""}, {"--study", ""}});
     heat_sink_params s;
     s.k_die = cl.number("--k-die");
     s.k_interface = cl.number("--k-interface");

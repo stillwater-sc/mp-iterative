@@ -37,3 +37,7 @@ endif()
 # The heat sink application (epic #54): physics, the solvers CG replaced, the
 # iterate observer, and separate accumulators for A x and the dot products.
 mpiterative_add_test(test_heat_sink_2d)
+
+# The double glazing application (epic #55): the problem, the eight nonsymmetric
+# solvers chosen at run time, and preconditioners in low precision.
+mpiterative_add_test(test_double_glazing_2d)
