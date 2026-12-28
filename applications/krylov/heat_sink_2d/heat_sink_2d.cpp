@@ -13,6 +13,7 @@
 //   solvers       Jacobi, Gauss-Seidel, SOR, steepest descent and CG
 //   accumulators  naive, FMA and quire, separately in A x and in the dots
 #include <algorithm>
+#include <cerrno>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -77,7 +78,9 @@ public:
     double number(const std::string& key) const {
         const std::string& s = text(key);
         char* end = nullptr;
+        errno = 0;
         const double v = std::strtod(s.c_str(), &end);
+        if (v == 0 && errno == ERANGE) throw std::invalid_argument(key + ": out of range: " + s);
         if (s.empty() || *end != '\0' || !std::isfinite(v)) throw std::invalid_argument(key + ": not a number: " + s);
         return v;
     }
