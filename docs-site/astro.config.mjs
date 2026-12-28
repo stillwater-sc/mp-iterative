@@ -16,6 +16,7 @@ export default defineConfig({
       description: 'Stationary and Krylov iterative solvers under custom arithmetic, composing MTL5 and Universal',
       customCss: [
         'katex/dist/katex.min.css',
+        './src/styles/custom.css',
       ],
       social: [
         { icon: 'github', label: 'GitHub', href: 'https://github.com/stillwater-sc/mp-iterative' },

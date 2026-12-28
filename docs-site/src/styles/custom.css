@@ -1,0 +1,7 @@
+/* A type name such as `bposit<32,6,5>` stays on one line: the browser would
+   break it at a comma. The first column grows to fit; a table that is then
+   too wide for the page scrolls. */
+.sl-markdown-content td code,
+.sl-markdown-content th code {
+  white-space: nowrap;
+}
