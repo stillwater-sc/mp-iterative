@@ -134,6 +134,7 @@ def precision(runs, path, solver, error="forward_error", what="Relative error in
     axes(panels[0], what, f"iteration of {solver}")
     axes(panels[1], "Relative residual: true, and (dashed) the solver's own", f"iteration of {solver}")
     end = max(t["iteration"][-1] for t in runs.values())
+    # Not the solver's own residual: it keeps falling, to 1e-30, after the true one has stopped.
     shown = np.concatenate([drawable(t, c)[c] for t in runs.values() for c in (error, "true_residual")])
     lowest, highest = shown.min(), shown.max()
     low, high = np.floor(np.log10(lowest)) - 0.5, np.ceil(np.log10(highest)) + 0.5

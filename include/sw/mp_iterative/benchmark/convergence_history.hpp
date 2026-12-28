@@ -44,7 +44,6 @@ std::vector<convergence_point> convergence_history(const application_problem& p,
     std::vector<convergence_point> out;
     std::vector<double> believed, x(p.n());
     std::vector<long double> xl(p.n());
-    int last = -1;
     // One observer type for both kinds of solve: ten solvers compile once per T.
     using observer = std::function<void(int, const mtl::vec::dense_vector<T>&, double)>;
     const auto solve = [&](int limit, observer observe) {
@@ -56,10 +55,10 @@ std::vector<convergence_point> convergence_history(const application_problem& p,
         if (!one_solve) return;
         for (std::size_t i = 0; i < p.n(); ++i) xl[i] = x[i] = static_cast<double>(iterate(i));
         out.push_back(judge(k, r, x, relative(norm2(double_residual(p, xl, p.b)), norm2(p.b))));
-        last = k;
     });
-    // MTL5's cg scales x while it solves for a very small or large b.
-    if (one_solve && (last != full.iterations || x == full.x)) return out;
+    // MTL5's cg scales x while it solves for a very small or large b: then the
+    // last x observed is not the one returned, also after a breakdown.
+    if (one_solve && x == full.x) return out;
 
     std::vector<int> counts;
     for (int i = 0; i <= samples; ++i) {
@@ -87,7 +86,11 @@ std::vector<convergence_point> convergence_history(const application_problem& p,
         }
     };
     std::vector<std::thread> pool;
-    for (unsigned t = 1; t < threads; ++t) pool.emplace_back(work);
+    try {
+        for (unsigned t = 1; t < threads; ++t) pool.emplace_back(work);
+    } catch (...) {
+        // No more threads to be had: those that started, and this one, do the work.
+    }
     work();
     for (auto& t : pool) t.join();
     if (failure) std::rethrow_exception(failure);

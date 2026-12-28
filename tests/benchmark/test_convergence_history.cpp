@@ -37,6 +37,22 @@ void agrees(const application_problem& p, int iterations, std::size_t points) {
     check(previous == iterations, p.name + ": reaches the last iteration");
 }
 
+/// cg on diag(1, 0) and a faint b steps once, then breaks down on p^T A p == 0:
+/// its last x is still scaled, but the history must not be.
+void scaled_breakdown() {
+    const double beta = 1e-20;
+    assembly A(2, 2);
+    A.add(0, 0, 1.0);
+    A.add(1, 1, 0.0);
+    const application_problem p{.name = "singular", .A = A, .b = {beta, beta}, .method = krylov_method::cg};
+    const std::vector<double> reference{beta, beta};
+    const auto stopped = solve_application<float>(p, 1e-30, 1);
+    const auto h = convergence_history<float>(p, 5, 5, reference);
+    check(h.size() >= 2 && h[1].iteration == 1 && h[1].true_residual == stopped.residual
+              && h[1].forward_error == forward_error(p, stopped.x, reference),
+          "scaled breakdown: iterate 1 is in the units of b");
+}
+
 } // namespace
 
 int main() {
@@ -48,6 +64,7 @@ int main() {
     heat_sink_params faint;
     faint.power = 1e-20;
     agrees<float>(heat_sink_2d(8, faint), 20, 6);
+    scaled_breakdown();
     if (g_failures == 0) std::cout << "test_convergence_history: PASS\n";
     return g_failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }
