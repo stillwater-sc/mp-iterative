@@ -20,6 +20,7 @@
 #include <exception>
 #include <fstream>
 #include <map>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
@@ -62,11 +63,13 @@ output     --trace FILE         CSV, one row per iteration
 class options {
 public:
     options(int argc, char* argv[]) {
+        std::set<std::string> given;
         for (int i = 1; i < argc; i += 2) {
             const std::string key = argv[i];
             const auto it = values_.find(key);
             if (it == values_.end()) throw std::invalid_argument("unknown option: " + key);
             if (i + 1 == argc) throw std::invalid_argument(key + " needs a value");
+            if (!given.insert(key).second) throw std::invalid_argument(key + " is given twice");
             it->second = argv[i + 1];
         }
     }

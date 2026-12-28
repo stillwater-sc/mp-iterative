@@ -145,7 +145,7 @@ inline application_problem heat_sink_2d(std::size_t m, const heat_sink_params& s
             if (y < 0.15) c = s.k_die;
             else if (y < 0.20) c = s.k_interface;
             else if (y < 0.35) c = s.k_sink;                                // base
-            else if (static_cast<std::size_t>(x * (2.0 * s.fins)) % 2 == 0) c = s.k_sink;   // fins
+            else if (std::fmod(std::floor(x * (2.0 * s.fins)), 2) == 0) c = s.k_sink;   // fins
             k[g(i, j, 0)] = c;
             if (s.source) q[g(i, j, 0)] = s.source(x, y);
             else if ((j == 0 || y < 0.05) && ((x > 0.2 && x < 0.35) || (x > 0.6 && x < 0.7))) q[g(i, j, 0)] = s.power;
