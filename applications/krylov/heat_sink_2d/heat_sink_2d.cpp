@@ -281,7 +281,6 @@ void study_accumulators(const application_problem& p, const spd_options& o, cons
 // time_ratio compares equal iterations: measured time over the model's.
 void study_cost(const std::vector<std::size_t>& grids, const heat_sink_params& s, const spd_options& o, const std::string& only,
                 const std::string& matvec, const std::string& dot) {
-    if (o.method != spd_method::cg) throw std::invalid_argument("the cost study is of cg");
     std::vector<std::pair<std::string, std::string>> sums{{"naive", "naive"}, {"quire", "naive"}, {"quire", "quire"}};
     if (!matvec.empty() || !dot.empty()) sums = {{matvec.empty() ? "naive" : matvec, dot.empty() ? "naive" : dot}};
     const auto types = only.empty() ? std::vector<std::string>{"posit<40,2>", "cfloat<48,11>", "posit<48,2>", "takum<48>", "posit<56,2>"}
