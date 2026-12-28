@@ -90,5 +90,6 @@ the ten problems `posit<48,2>` reached a residual 20 to 120 times below `cfloat<
 - `es` other than 2. A larger exponent field trades precision for range, which the reservoir and
   the semiconductor may prefer.
 - Scaling. Choosing the unit of density, which scales the right-hand side and the solution, gained four
-  digits on the semiconductor. Equilibrating the matrix itself was not tried on any problem.
-- Size. All of this is at a few thousand unknowns.
+  digits on the semiconductor. Scaling the matrix to a diagonal near 1 was tried only inside
+  the heat sink's IC(0), where 8-bit storage needs it. For the system CG itself works on, it was not tried on any problem.
+- Size. Nearly all of this is at a few thousand unknowns; the heat sink goes to 36,864.

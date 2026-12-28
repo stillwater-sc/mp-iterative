@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <limits>
 #include <stdexcept>
 #include <vector>
 
@@ -77,27 +78,41 @@ inline ic0_factor factor_ic0(const assembly& A, bool scaled) {
     return L;
 }
 
-/// Rounds the stored values to T. Throws std::runtime_error when a diagonal
-/// entry has no positive, finite value in T.
+namespace detail {
+
+/// v in T. Throws std::runtime_error for a v beyond T's largest value, which a
+/// native conversion leaves undefined and a posit saturates. A small one may
+/// round to zero, but not on the diagonal.
+template <typename T>
+T factor_entry(double v, bool diagonal) {
+    if (!(std::abs(v) <= static_cast<double>(std::numeric_limits<T>::max()))) throw std::runtime_error("ic0: the factor is out of the type's range");
+    const T t(v);
+    if (diagonal && !(t > T(0))) throw std::runtime_error("ic0: a diagonal entry rounds to zero");
+    return t;
+}
+
+} // namespace detail
+
+/// Rounds the stored values to T. Throws std::runtime_error when they do not fit.
 template <typename T>
 void round_factor(ic0_factor& L) {
-    for (double& v : L.values) v = static_cast<double>(T(v));
-    for (double& v : L.diagonal) {
-        v = static_cast<double>(T(v));
-        if (!(v > 0 && std::isfinite(v))) throw std::runtime_error("ic0: the diagonal is out of the storage type's range");
-    }
+    for (double& v : L.values) v = static_cast<double>(detail::factor_entry<T>(v, false));
+    for (double& v : L.diagonal) v = static_cast<double>(detail::factor_entry<T>(v, true));
 }
 
 /// z = S (L L^T)^-1 S r in T. S r is scaled by a power of two to a largest entry
-/// in [1, 2) and the result scaled back, so T needs precision but not range.
+/// in [1, 2) and the result scaled back, so with a scaled factor T needs
+/// precision but not range. An unscaled factor is applied as it is, on purpose:
+/// what a matrix far from 1 then does to T, overflow included, is T's to show.
 template <typename T>
 class ic0_solver final : public opaque_precond {
 public:
+    /// Throws std::runtime_error when the factor does not fit T.
     explicit ic0_solver(const ic0_factor& L)
         : starts_(L.starts), columns_(L.columns), exponents_(L.exponents), by_column_(L.diagonal.size() + 1, 0), x_(L.diagonal.size()) {
         const std::size_t n = L.diagonal.size();
-        for (const double v : L.values) values_.push_back(T(v));
-        for (const double v : L.diagonal) diagonal_.push_back(T(v));
+        for (const double v : L.values) values_.push_back(detail::factor_entry<T>(v, false));
+        for (const double v : L.diagonal) diagonal_.push_back(detail::factor_entry<T>(v, true));
         // L^T by rows: row j lists the rows i > j of L that have a column j.
         for (const std::size_t j : columns_) ++by_column_[j + 1];
         for (std::size_t j = 0; j < n; ++j) by_column_[j + 1] += by_column_[j];
@@ -114,9 +129,11 @@ public:
 
     void solve(const std::vector<double>& r, std::vector<double>& z) const override {
         const std::size_t n = x_.size();
-        double largest = 0;
-        for (std::size_t i = 0; i < n; ++i) largest = std::max(largest, std::abs(std::ldexp(r[i], exponents_[i])));
-        const int e = largest > 0 && std::isfinite(largest) ? std::ilogb(largest) : 0;
+        // From the exponents, since scaling an entry first can take it out of double's range.
+        int e = std::numeric_limits<int>::min();
+        for (std::size_t i = 0; i < n; ++i)
+            if (r[i] != 0 && std::isfinite(r[i])) e = std::max(e, std::ilogb(r[i]) + exponents_[i]);
+        if (e == std::numeric_limits<int>::min()) e = 0;
         for (std::size_t i = 0; i < n; ++i) {
             T sum(0);
             for (std::size_t k = starts_[i]; k < starts_[i + 1]; ++k) sum += values_[k] * x_[columns_[k]];
