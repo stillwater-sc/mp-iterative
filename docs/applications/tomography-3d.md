@@ -39,12 +39,28 @@ run and one of 2.5 times double's iterations.
 |---|---|---|---|---|
 | `float` | not reached | 1.4e-07 | 1.4e-07 | 9.9e-08 |
 | `posit<32,2>` | 315 | 9.1e-09 | 9.1e-09 | 7.0e-09 |
+| `bposit<32,6,5>` | not reached | 7.4e-08 | 7.2e-08 | 4.3e-08 |
+| `takum<32>` | not reached | 2.1e-08 | 1.7e-08 | n/a |
+| `takum_log<32>` | not reached | 3.5e-08 | 1.3e-08 | n/a |
+| `lns<32,23>` | not reached | 1.7e-07 | 1.2e-07 | n/a |
 | `cfloat<40,8>` | 203 | 9.4e-09 | 5.4e-10 | 4.7e-10 |
 | `posit<40,2>` | 208 | 9.8e-09 | 4.2e-11 | 3.0e-11 |
+| `bposit<40,6,5>` | 209 | 3.8e-09 | 2.7e-10 | 2.0e-10 |
+| `takum<40>` | 209 | 4.0e-09 | 6.5e-11 | n/a |
+| `takum_log<40>` | 202 | 8.6e-09 | 5.5e-11 | n/a |
+| `lns<40,31>` | 203 | 9.3e-09 | 4.7e-10 | n/a |
 | `cfloat<48,11>` | 194 | 8.5e-09 | 1.7e-11 | 1.6e-11 |
 | `posit<48,2>` | 198 | 9.2e-09 | 1.4e-13 | 1.1e-13 |
+| `bposit<48,6,5>` | 190 | 9.2e-09 | 1.0e-12 | 9.1e-13 |
+| `takum<48>` | 190 | 8.4e-09 | 2.5e-13 | n/a |
+| `takum_log<48>` | 191 | 8.4e-09 | 2.1e-13 | n/a |
+| `lns<48,36>` | 195 | 9.3e-09 | 1.5e-11 | n/a |
 | `posit<56,2>` | 180 | 9.5e-09 | 6.2e-16 | 4.2e-16 |
+| `bposit<56,6,5>` | 177 | 9.6e-09 | 4.1e-15 | 3.7e-15 |
+| `takum<56>` | 179 | 8.7e-09 | 1.0e-15 | n/a |
 | `double` | 170 | 8.4e-09 | 2.3e-16 | 2.9e-16 |
+
+"n/a": Universal has no exact accumulator for that type. [Number formats](number-formats.md) compares the families.
 
 ## Mixed-precision opportunities
 
@@ -59,10 +75,25 @@ throughout. "Fails" means not within five times that.
 |---|---|
 | `posit<8,2>` | fails |
 | `posit<12,2>` | fails |
-| `posit<16,2>` | fails |
+| `bposit<12,6,2>` | fails |
+| `takum<12>` | fails |
+| `takum_log<12>` | fails |
+| `lns<12,6>` | fails |
 | `cfloat<16,5>` | fails |
+| `posit<16,2>` | fails |
+| `bposit<16,6,5>` | fails |
+| `takum<16>` | fails |
+| `takum_log<16>` | fails |
+| `lns<16,10>` | fails |
 | `posit<20,2>` | 333 |
+| `bposit<20,6,5>` | 550 |
+| `takum<20>` | 345 |
+| `lns<20,13>` | 358 |
 | `posit<24,2>` | 314 |
+| `bposit<24,6,5>` | 316 |
+| `takum<24>` | 307 |
+| `takum_log<24>` | 304 |
+| `lns<24,15>` | 321 |
 | `posit<32,2>` | 271 |
 | `float` | 275 |
 
@@ -97,4 +128,4 @@ export MTL5_NUM_THREADS=1
 - **Projector in 8 to 32 bits**: where low precision can live.
 - **CGLS against LSQR**: the squared condition number.
 
-Next: [Hardware opportunities](hardware.md)
+Next: [Number formats](number-formats.md)

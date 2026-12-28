@@ -1,6 +1,6 @@
 # How long will an emulated run take?
 
-Universal computes in software. Here a posit addition or multiplication takes 40 to 70 ns, about
+Universal computes in software. Here a posit addition or multiplication takes 40 to 75 ns, about
 20 million operations per second, against billions in hardware. Exact accumulation runs at 2 to 5
 million products per second. A solve that takes a second in double can take an hour, so estimate
 first.
@@ -50,18 +50,39 @@ do the norms: MTL5's solvers always compute those in the working type.
 | `posit<48,2>` | 58 | 42 | 122 | 443 | 148 |
 | `posit<56,2>` | 71 | 49 | 172 | 511 | 173 |
 | `posit<64,2>` | 56 | 52 | 200 | 544 | 186 |
+| `bposit<24,6,5>` | 28 | 14 | 52 | 202 | 45 |
+| `bposit<32,6,5>` | 37 | 11 | 42 | 281 | 49 |
+| `bposit<40,6,5>` | 37 | 17 | 61 | 357 | 51 |
+| `bposit<48,6,5>` | 43 | 16 | 80 | 427 | 67 |
+| `bposit<56,6,5>` | 49 | 17 | 135 | 502 | 87 |
+| `bposit<64,6,5>` | 46 | 19 | 148 | 545 | 70 |
+| `takum<24>` | 33 | 18 | 19 | n/a | n/a |
+| `takum<32>` | 27 | 9.7 | 262 | n/a | n/a |
+| `takum<40>` | 24 | 12 | 257 | n/a | n/a |
+| `takum<48>` | 26 | 12 | 257 | n/a | n/a |
+| `takum<56>` | 24 | 12 | 262 | n/a | n/a |
+| `takum<64>` | 24 | 13 | 250 | n/a | n/a |
+| `lns<24,15>` | 95 | 1.7 | 1.6 | n/a | n/a |
+| `lns<32,23>` | 115 | 1.6 | 1.4 | n/a | n/a |
+| `lns<40,31>` | 160 | 2.6 | 2.7 | n/a | n/a |
+| `lns<48,36>` | 192 | 2.1 | 2.9 | n/a | n/a |
+| `takum_log<32>` | 63 | 11 | 9.6 | n/a | n/a |
+| `takum_log<40>` | 63 | 11 | 9.8 | n/a | n/a |
+| `takum_log<48>` | 75 | 10 | 17 | n/a | n/a |
 
 The quire product in the `double` and `float` rows is Universal's software quire, not hardware.
 
 ## How good is it?
 
-Eight problem and type pairs, timed on pinned cores:
+Eight problem and type pairs of the first ten types were timed on pinned cores, the rest unpinned:
 
 - naive accumulation: the prediction is 13 to 22% **below** the measured time;
 - with a quire: from 18% below to 19% above, except `cfloat<40,8>`, which ran 1.7 times faster
-  than predicted.
+  than predicted;
+- for the newer types, without a quire, on the reservoir and Stokes: `bposit<48,6,5>` 29 to 31% below, `takum<48>` 6 to 18%
+  below, `takum_log<48>` 5 to 11% below, `lns` from 4% below to 16% above.
 
-So add 25% to a naive estimate, as the tables on the application pages do. The iteration count is
+So add 25% to a naive estimate, 45% for a `bposit`, as the tables on the application pages do for posits. The iteration count is
 the larger uncertainty: take it from a double run, then allow for the type. `posit<48,2>` needed at
 most 1.4 times double's count, `posit<40,2>` up to 1.9 times where it converged.
 

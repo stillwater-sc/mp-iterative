@@ -16,7 +16,9 @@ Format follows [Conventional Commits](https://www.conventionalcommits.org/).
 - `benchmarks/krylov/`: `application_probe`, `mixed_precision_probe`, `calibrate_arithmetic`,
   `estimate_runtime` and `application_snapshots`; `scripts/plot_krylov_applications.py` draws the
   iterates in 3D.
-- `docs/applications/`: a page per application, the hardware opportunities, and the cost model.
+- `bposit`, `takum`, `lns` and `takum_log` beside `posit` and `cfloat` in the precision and mixed-precision sweeps.
+- `docs/applications/`: a page per application, a comparison of the number formats, the hardware
+  opportunities, and the cost model.
 
 #### Composition scaffold and category structure
 - Repo organized by iterative-method category, in order: `stationary/`

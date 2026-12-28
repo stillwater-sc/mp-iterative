@@ -172,11 +172,14 @@ inline double norm2(const std::vector<double>& v) {
 inline double relative(double value, double scale) { return scale > 0 ? value / scale : value; }
 
 /// Solve A x = rhs with an explicit method, parameter and preconditioner, the
-/// latter in PrecondT.
+/// latter in PrecondT. The normal equations are only solved without one: p.A is
+/// the projector there, not the matrix a preconditioner would approximate.
 template <typename T, typename Accumulator = void, typename PrecondT = T>
 solve_outcome solve_application(const application_problem& p, krylov_method method, int param, precond pc,
                                 double rtol, int max_iterations, const std::vector<double>& rhs) {
     using vector = mtl::vec::dense_vector<T>;
+    if (p.normal_equations && pc != precond::none)
+        throw std::invalid_argument(p.name + ": the normal equations take no preconditioner");
     const std::size_t n = p.n();
     const auto A = p.A.matrix<T>();
     const auto M = [&] {
@@ -236,6 +239,13 @@ solve_outcome solve_application(const application_problem& p, double rtol, int m
     return solve_application<T, Accumulator>(p, p.method, p.param, p.pc, rtol, max_iterations, p.b);
 }
 
+/// Iterations double takes to rtol, the yardstick of the probes. Throws when it does not get there.
+inline int double_iterations(const application_problem& p, double rtol, int max_iterations = 20000) {
+    const auto o = solve_application<double>(p, rtol, max_iterations);
+    if (o.error_code != 0) throw std::runtime_error(p.name + ": double did not converge to the tolerance");
+    return o.iterations;
+}
+
 /// Remove the free constants of a singular system, so that errors compare.
 inline void remove_nullspace(const application_problem& p, std::vector<double>& x) {
     for (const auto& [lo, hi] : p.nullspace) {
@@ -276,7 +286,11 @@ refinement_outcome refine(const application_problem& p, double rtol, double inne
         for (std::size_t i = 0; i < p.n(); ++i) x[i] = static_cast<double>(x[i] + r_norm * d.x[i]);
         r = double_residual(p, x, p.b);
         const double next = norm2(r);
-        if (!(next < 0.5 * r_norm)) { out.residual = relative(next, b_norm); return out; }
+        if (!(next < 0.5 * r_norm)) {
+            out.residual = relative(next, b_norm);
+            out.converged = out.residual <= rtol;
+            return out;
+        }
         r_norm = next;
     }
 }
@@ -293,7 +307,9 @@ inline std::vector<double> reference_solution(const application_problem& p, int 
         auto r = double_residual(p, x, p.b);
         remove_nullspace(p, r);   // symmetric: the range is orthogonal to the free constants
         if (norm2(r) == 0) { converged = true; break; }
-        auto d = solve_application<double>(p, p.method, p.param, p.pc, 1e-9, max_iterations, r).x;
+        auto inner = solve_application<double>(p, p.method, p.param, p.pc, 1e-9, max_iterations, r);
+        if (inner.error_code != 0) break;
+        auto& d = inner.x;
         remove_nullspace(p, d);
         std::vector<double> xd(p.n());
         for (std::size_t i = 0; i < p.n(); ++i) { x[i] += d[i]; xd[i] = static_cast<double>(x[i]); }
@@ -321,12 +337,10 @@ inline double forward_error(const application_problem& p, std::vector<double> x,
 inline double componentwise_error(const application_problem& p, std::vector<double> x, const std::vector<double>& reference) {
     remove_nullspace(p, x);
     double e = 0;
-    for (std::size_t i = 0; i < x.size(); ++i)
-        if (reference[i] != 0) {
-            const double c = std::abs((x[i] - reference[i]) / reference[i]);
-            if (std::isnan(c)) return c;
-            e = std::max(e, c);
-        }
+    for (std::size_t i = 0; i < x.size(); ++i) {
+        if (std::isnan(x[i])) return x[i];
+        if (reference[i] != 0) e = std::max(e, std::abs((x[i] - reference[i]) / reference[i]));
+    }
     return e;
 }
 

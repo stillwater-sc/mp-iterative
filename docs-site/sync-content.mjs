@@ -63,6 +63,7 @@ const FILE_MAP = {
   'applications/semiconductor-3d.md':       'applications/semiconductor-3d.md',
   'applications/quantum-orbital-3d.md':     'applications/quantum-orbital-3d.md',
   'applications/tomography-3d.md':          'applications/tomography-3d.md',
+  'applications/number-formats.md':         'applications/number-formats.md',
   'applications/hardware.md':               'applications/hardware.md',
   'applications/cost-model.md':             'applications/cost-model.md',
 

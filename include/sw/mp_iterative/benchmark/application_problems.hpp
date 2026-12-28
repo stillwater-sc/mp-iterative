@@ -17,6 +17,7 @@
 #include <functional>
 #include <map>
 #include <random>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -125,7 +126,7 @@ inline application_problem heat_sink_2d(std::size_t m) {
             else if (y < 0.35) c = 400;                                     // copper base
             else if (static_cast<int>(x * 10) % 2 == 0) c = 400;            // fins
             k[g(i, j, 0)] = c;
-            if (y < 0.05 && ((x > 0.2 && x < 0.35) || (x > 0.6 && x < 0.7))) q[g(i, j, 0)] = 1e4;
+            if ((j == 0 || y < 0.05) && ((x > 0.2 && x < 0.35) || (x > 0.6 && x < 0.7))) q[g(i, j, 0)] = 1e4;
         }
     application_problem p{"heat_sink_2d", assembly(g.size(), g.size()), q, krylov_method::cg, 0, precond::jacobi};
     const double h = 1.0 / m;
@@ -499,10 +500,13 @@ inline application_problem tomography_3d(std::size_t m, double shift = 1e-4) {
 }
 
 /// All ten, at sizes an emulated type can solve in seconds to minutes.
-/// `scale` multiplies the grid cells per dimension.
-inline std::vector<std::pair<std::string, std::function<application_problem()>>> application_suite(double scale = 1.0) {
+/// `scale` multiplies the grid cells per dimension; `only` keeps one problem.
+/// Throws std::invalid_argument for a scale outside (0, 100] or an unknown name.
+inline std::vector<std::pair<std::string, std::function<application_problem()>>> application_suite(double scale = 1.0,
+                                                                                                   const std::string& only = "all") {
+    if (!(scale > 0 && scale <= 100)) throw std::invalid_argument("the scale must be above 0 and at most 100");
     const auto s = [scale](double m) { return std::max<std::size_t>(4, static_cast<std::size_t>(std::lround(m * scale))); };
-    return {
+    std::vector<std::pair<std::string, std::function<application_problem()>>> suite{
         {"heat_sink_2d",           [=] { return heat_sink_2d(s(48)); }},
         {"double_glazing_2d",      [=] { return double_glazing_2d(s(48)); }},
         {"reservoir_3d",           [=] { return reservoir_3d(s(16)); }},
@@ -514,6 +518,10 @@ inline std::vector<std::pair<std::string, std::function<application_problem()>>>
         {"quantum_orbital_3d",     [=] { return quantum_orbital_3d(s(18)); }},
         {"tomography_3d",          [=] { return tomography_3d(s(12)); }},
     };
+    if (only == "all") return suite;
+    for (auto& entry : suite)
+        if (entry.first == only) return {entry};
+    throw std::invalid_argument("unknown problem: " + only);
 }
 
 } // namespace sw::mp_iterative::benchmark

@@ -1,6 +1,7 @@
 // calibrate_arithmetic: nanoseconds per operation of each number type here.
 //
 //   calibrate_arithmetic [type]     CSV on stdout; type defaults to all
+//                                   (a type without a quire has 0 in its columns)
 //
 // Each operation runs over an array of values spread around 1, as solver
 // vectors are, five times; the fastest run counts. Additions in a solver come
@@ -11,7 +12,9 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <exception>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 #include <mtl/math/accumulator_traits.hpp>
@@ -52,7 +55,6 @@ void keep(const std::vector<T>& v) {
 template <typename T, typename Quire>
 arithmetic_rates calibrate() {
     using std::sqrt;
-    using AT = mtl::math::accumulator_traits<Quire, T>;
     std::vector<T> a(N), b(N), c(N);
     for (std::size_t i = 0; i < N; ++i) {
         a[i] = T(std::exp2(6 * std::sin(1.0 + static_cast<double>(i * i % 1009))) * (i % 3 ? 1 : -1));
@@ -71,6 +73,8 @@ arithmetic_rates calibrate() {
     r.add  = std::max(0.0, (dot + axpy) / 2 - r.mul);
     r.div  = measure([&] { for (std::size_t i = 0; i < N; ++i) c[i] = a[i] / b[i]; keep(c); });
     r.sqrt = measure([&] { for (std::size_t i = 0; i < N; ++i) c[i] = sqrt(b[i]); keep(c); });
+    if constexpr (!std::is_void_v<Quire>) {
+    using AT = mtl::math::accumulator_traits<Quire, T>;
     r.acc_mac = measure([&] {
         Quire q;
         AT::clear(q);
@@ -89,12 +93,13 @@ arithmetic_rates calibrate() {
         keep(c);
     });
     r.acc_round = std::max(0.0, short_sum - r.acc_mac);
+    }
     return r;
 }
 
 } // namespace
 
-int main(int argc, char* argv[]) {
+int main(int argc, char* argv[]) try {
     std::printf("type,bits,add_ns,mul_ns,div_ns,sqrt_ns,quire_mac_ns,quire_round_ns\n");
     for_each_number_type(argc > 1 ? argv[1] : "all", []<typename T, typename Quire>(const std::string& name, int bits) {
         const auto r = calibrate<T, Quire>();
@@ -102,4 +107,7 @@ int main(int argc, char* argv[]) {
         std::fflush(stdout);
     });
     return 0;
+} catch (const std::exception& e) {
+    std::fprintf(stderr, "calibrate_arithmetic: %s\n", e.what());
+    return 1;
 }

@@ -66,11 +66,16 @@ arithmetic rounding does two separate things, and it pays to keep them apart:
    Helmholtz it makes no consistent difference.
 5. **Preconditioners can be very short.** Twelve-bit posits cost 11 to 62% more iterations, 16-bit
    formats at most 41%.
-6. **Posits need sensible units.** Moving the semiconductor from raw densities to units of the doping
+6. **Takums and bounded posits reach 1e-8 on all ten at 48 bits too.** They give up a factor of 2 to 8 in the
+   floor against `posit<48,2>`, and in return lose far less when the units are badly chosen. Logarithmic formats match
+   IEEE-style floats of their width; their place is a short preconditioner.
+   See [number formats](number-formats.md).
+7. **Posits need sensible units.** Moving the semiconductor from raw densities to units of the doping
    gains `posit<32,2>` four digits.
 
 These are small systems, each run at one size. Larger ones are worse conditioned, and the
 epics exist to find out where these statements stop being true.
 
-[Hardware opportunities](hardware.md) turns this into units worth building, and
+[Number formats](number-formats.md) compares the families,
+[hardware opportunities](hardware.md) turns this into units worth building, and
 [the cost model](cost-model.md) says how long an emulated run will take.

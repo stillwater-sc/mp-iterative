@@ -46,6 +46,7 @@ export default defineConfig({
             'applications/semiconductor-3d',
             'applications/quantum-orbital-3d',
             'applications/tomography-3d',
+            'applications/number-formats',
             'applications/hardware',
             'applications/cost-model',
           ],

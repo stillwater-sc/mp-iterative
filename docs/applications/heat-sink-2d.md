@@ -38,12 +38,28 @@ run and one of 2.5 times double's iterations.
 |---|---|---|---|---|
 | `float` | not reached | 1.7e-04 | 1.7e-04 | 2.7e-05 |
 | `posit<32,2>` | not reached | 1.3e-05 | 1.3e-05 | 2.7e-06 |
+| `bposit<32,6,5>` | not reached | 8.6e-05 | 8.6e-05 | 1.3e-05 |
+| `takum<32>` | not reached | 2.9e-05 | 2.9e-05 | n/a |
+| `takum_log<32>` | not reached | 3.0e-05 | 3.0e-05 | n/a |
+| `lns<32,23>` | not reached | 1.4e-04 | 1.4e-04 | n/a |
 | `cfloat<40,8>` | not reached | 6.6e-07 | 6.6e-07 | 9.4e-08 |
 | `posit<40,2>` | not reached | 5.8e-08 | 5.8e-08 | 1.2e-08 |
+| `bposit<40,6,5>` | not reached | 3.0e-07 | 3.0e-07 | 4.6e-08 |
+| `takum<40>` | not reached | 8.9e-08 | 8.9e-08 | n/a |
+| `takum_log<40>` | not reached | 1.0e-07 | 1.0e-07 | n/a |
+| `lns<40,31>` | not reached | 2.4e-07 | 2.4e-07 | n/a |
 | `cfloat<48,11>` | 340 | 8.7e-09 | 8.7e-09 | 8.1e-09 |
 | `posit<48,2>` | 338 | 8.4e-09 | 4.3e-10 | 4.2e-10 |
+| `bposit<48,6,5>` | 338 | 9.1e-09 | 3.3e-09 | 3.4e-09 |
+| `takum<48>` | 338 | 8.4e-09 | 6.8e-10 | n/a |
+| `takum_log<48>` | 338 | 8.4e-09 | 7.4e-10 | n/a |
+| `lns<48,36>` | 340 | 8.7e-09 | 8.7e-09 | n/a |
 | `posit<56,2>` | 338 | 8.4e-09 | 1.7e-12 | 1.7e-12 |
+| `bposit<56,6,5>` | 338 | 8.4e-09 | 1.3e-11 | 1.3e-11 |
+| `takum<56>` | 338 | 8.4e-09 | 1.6e-12 | n/a |
 | `double` | 338 | 8.4e-09 | 2.9e-13 | 1.0e-13 |
+
+"n/a": Universal has no exact accumulator for that type. [Number formats](number-formats.md) compares the families.
 
 ## Mixed-precision opportunities
 
@@ -57,10 +73,25 @@ throughout. "Fails" means not within five times that.
 |---|---|
 | `posit<8,2>` | fails |
 | `posit<12,2>` | fails |
-| `posit<16,2>` | fails |
+| `bposit<12,6,2>` | fails |
+| `takum<12>` | fails |
+| `takum_log<12>` | fails |
+| `lns<12,6>` | fails |
 | `cfloat<16,5>` | fails |
+| `posit<16,2>` | fails |
+| `bposit<16,6,5>` | fails |
+| `takum<16>` | fails |
+| `takum_log<16>` | fails |
+| `lns<16,10>` | fails |
 | `posit<20,2>` | fails |
+| `bposit<20,6,5>` | fails |
+| `takum<20>` | fails |
+| `lns<20,13>` | fails |
 | `posit<24,2>` | 750 |
+| `bposit<24,6,5>` | 676 |
+| `takum<24>` | 711 |
+| `takum_log<24>` | 765 |
+| `lns<24,15>` | 698 |
 | `posit<32,2>` | 615 |
 | `float` | 588 |
 

@@ -2,7 +2,8 @@
 
 ![How the solution takes shape](../img/applications/quantum_orbital_3d.png)
 
-**Solvers:** MINRES (inner) in an inverse iteration (outer); BiCGSTAB(ell) as a cross-check. **Status:** working prototype; the full application is tracked in
+**Solver:** MINRES. **Status:** working prototype of one solve at a fixed shift. The outer inverse iteration and the BiCGSTAB(ell)
+cross-check are planned for the full application, tracked in
 [#62](https://github.com/stillwater-sc/mp-iterative/issues/62).
 
 ## What
@@ -15,11 +16,11 @@ $H$ is a 3D grid operator, so factoring $H-\sigma I$ is out of reach at useful s
 
 ## How
 
-One MINRES solve takes 67 iterations at $18^3$ with $\sigma=-0.13$ Hartree. A few outer iterations, with the shift updated to the Rayleigh quotient, converge to the orbital.
+One MINRES solve takes 67 iterations at $18^3$ with $\sigma=-0.13$ Hartree. That one solve is what the prototype does. In the full application a few outer iterations, with the shift updated to the Rayleigh quotient, will converge to the orbital.
 
 ## How the solution evolves
 
-For ten iterations there is nothing. Then the two lobes of the 2p orbital appear together, at iteration 14, and are right to 4 digits by iteration 35 while the residual is still 2e-3. The error runs ahead of the residual because the solution is dominated by one eigenvector.
+For ten iterations there is nothing. Then the two lobes of the 2p orbital appear together, at iteration 14, and agree with the solution of this linear system to 4 digits by iteration 35 while the residual is still 2e-3. The error runs ahead of the residual because the solution is dominated by one eigenvector.
 
 ## Where the numerics get hard
 
@@ -39,12 +40,28 @@ run and one of 2.5 times double's iterations.
 |---|---|---|---|---|
 | `float` | not reached | 3.0e-04 | 3.0e-04 | 2.8e-04 |
 | `posit<32,2>` | not reached | 2.3e-05 | 2.3e-05 | 2.1e-05 |
+| `bposit<32,6,5>` | not reached | 1.4e-04 | 1.4e-04 | 1.4e-04 |
+| `takum<32>` | not reached | 6.2e-05 | 6.2e-05 | n/a |
+| `takum_log<32>` | not reached | 4.0e-05 | 4.0e-05 | n/a |
+| `lns<32,23>` | not reached | 2.0e-04 | 2.0e-04 | n/a |
 | `cfloat<40,8>` | not reached | 1.1e-06 | 1.1e-06 | 1.0e-06 |
 | `posit<40,2>` | not reached | 9.4e-08 | 9.4e-08 | 8.2e-08 |
+| `bposit<40,6,5>` | not reached | 5.7e-07 | 5.7e-07 | 4.8e-07 |
+| `takum<40>` | not reached | 2.4e-07 | 2.4e-07 | n/a |
+| `takum_log<40>` | not reached | 1.9e-07 | 1.9e-07 | n/a |
+| `lns<40,31>` | not reached | 7.6e-07 | 7.6e-07 | n/a |
 | `cfloat<48,11>` | not reached | 3.6e-08 | 3.6e-08 | 3.2e-08 |
 | `posit<48,2>` | 67 | 6.5e-09 | 3.5e-10 | 3.6e-10 |
+| `bposit<48,6,5>` | 67 | 7.0e-09 | 2.5e-09 | 2.1e-09 |
+| `takum<48>` | 67 | 6.6e-09 | 1.0e-09 | n/a |
+| `takum_log<48>` | 67 | 6.6e-09 | 7.1e-10 | n/a |
+| `lns<48,36>` | not reached | 2.4e-08 | 2.4e-08 | n/a |
 | `posit<56,2>` | 67 | 6.5e-09 | 1.7e-12 | 1.5e-12 |
+| `bposit<56,6,5>` | 67 | 6.5e-09 | 9.0e-12 | 8.7e-12 |
+| `takum<56>` | 67 | 6.5e-09 | 4.1e-12 | n/a |
 | `double` | 67 | 6.5e-09 | 5.6e-13 | 5.6e-13 |
+
+"n/a": Universal has no exact accumulator for that type. [Number formats](number-formats.md) compares the families.
 
 ## Mixed-precision opportunities
 
@@ -60,10 +77,25 @@ throughout. "Fails" means not within five times that.
 |---|---|
 | `posit<8,2>` | fails |
 | `posit<12,2>` | fails |
-| `posit<16,2>` | fails |
+| `bposit<12,6,2>` | fails |
+| `takum<12>` | fails |
+| `takum_log<12>` | fails |
+| `lns<12,6>` | fails |
 | `cfloat<16,5>` | fails |
+| `posit<16,2>` | fails |
+| `bposit<16,6,5>` | fails |
+| `takum<16>` | fails |
+| `takum_log<16>` | fails |
+| `lns<16,10>` | fails |
 | `posit<20,2>` | fails |
+| `bposit<20,6,5>` | fails |
+| `takum<20>` | fails |
+| `lns<20,13>` | fails |
 | `posit<24,2>` | 173 |
+| `bposit<24,6,5>` | fails |
+| `takum<24>` | fails |
+| `takum_log<24>` | fails |
+| `lns<24,15>` | fails |
 | `posit<32,2>` | 138 |
 | `float` | 145 |
 

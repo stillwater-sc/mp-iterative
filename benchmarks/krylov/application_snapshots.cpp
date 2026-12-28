@@ -3,7 +3,7 @@
 //   application_snapshots <output directory> [problem] [scale] [rtol]
 //
 // Writes <directory>/<problem>.txt for scripts/plot_krylov_applications.py:
-// the grid, then for a geometric series of iteration counts k the count, the
+// the grid, method, iterations and tolerance, then for a geometric series of iteration counts k the count, the
 // true relative residual, the forward error and the plotted scalar field. The
 // last snapshot is the reference solution, with k = -1.
 //
@@ -41,14 +41,13 @@ int main(int argc, char* argv[]) try {
     }
     const std::string directory = argv[1], problem = argc > 2 ? argv[2] : "all";
     const double scale = argc > 3 ? std::atof(argv[3]) : 1.0, rtol = argc > 4 ? std::atof(argv[4]) : 1e-8;
-    for (const auto& [name, make] : application_suite(scale)) {
-        if (problem != "all" && problem != name) continue;
+    for (const auto& [name, make] : application_suite(scale, problem)) {
         const auto p = make();
         const auto reference = reference_solution(p);
-        const int last = solve_application<double>(p, rtol, 20000).iterations;
-        const std::unique_ptr<std::FILE, int (*)(std::FILE*)> f(std::fopen((directory + "/" + name + ".txt").c_str(), "w"), &std::fclose);
+        const int last = double_iterations(p, rtol);
+        std::unique_ptr<std::FILE, int (*)(std::FILE*)> f(std::fopen((directory + "/" + name + ".txt").c_str(), "w"), &std::fclose);
         if (!f) throw std::runtime_error("cannot write to " + directory);
-        std::fprintf(f.get(), "%zu %zu %zu %s %d\n", p.grid[0], p.grid[1], p.grid[2], krylov_name(p.method), last);
+        std::fprintf(f.get(), "%zu %zu %zu %s %d %g\n", p.grid[0], p.grid[1], p.grid[2], krylov_name(p.method), last, rtol);
         int previous = 0;
         for (double k = 1; previous < last; k *= 1.25) {
             const int now = std::min(last, static_cast<int>(k));
@@ -58,6 +57,8 @@ int main(int argc, char* argv[]) try {
             previous = now;
         }
         snapshot(f.get(), p, -1, 0, 0, reference);
+        const bool failed = std::ferror(f.get()) != 0;
+        if (std::fclose(f.release()) != 0 || failed) throw std::runtime_error("cannot write " + name + ".txt");
         std::printf("%s: %d iterations\n", name.c_str(), last);
     }
     return 0;

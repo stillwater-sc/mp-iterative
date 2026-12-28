@@ -34,7 +34,8 @@ iterations, so the number to look at is iterations × bits, relative to double:
 
 Below 1 is a saving in value traffic to a residual of 1e-8. Column indices are extra: with 32-bit
 indices beside 64-bit values, going to 48-bit values saves 17% of matrix traffic rather than 25%.
-Helmholtz is the warning. There precision buys iterations, and 48 bits save nothing.
+Helmholtz is the warning. There precision buys iterations, and a 48-bit posit saves nothing; the takums
+saved 5 to 8%. [Number formats](number-formats.md) has the b-posits, takums and logarithmic formats.
 
 ## Is a 48-bit posit unit cheaper than a 64-bit float unit?
 
@@ -45,15 +46,20 @@ grows roughly with the square of the significand.
 |---|---|---|
 | double | 53 | 1.00 |
 | `posit<56,2>` | 52 | 0.96 |
-| `posit<48,2>` | 44 | 0.69 |
+| `posit<48,2>`, `takum<48>` | 44 | 0.69 |
+| `bposit<48,6,5>` | 41 | 0.60 |
 | `cfloat<48,11>` | 37 | 0.49 |
 | `posit<40,2>` | 36 | 0.46 |
 | `cfloat<40,8>` | 32 | 0.36 |
-| `posit<24,2>` | 20 | 0.14 |
+| `posit<24,2>`, `takum<24>` | 20 | 0.14 |
+| `bposit<24,6,5>` | 17 | 0.10 |
 | `posit<20,2>` | 16 | 0.09 |
 | `posit<12,2>` | 8 | 0.02 |
 
-This leaves out the posit's variable-length decoder and encoder, the adder, and rounding. Those costs count
+A logarithmic format has no multiplier array at all, and pays in its adder instead.
+
+This leaves out the posit's variable-length decoder and encoder, the adder, and rounding. B-posits and takums
+bound the length of what has to be decoded, which is their hardware argument. Those costs count
 against posits, and only synthesis can settle the total. Note also that at equal width the
 IEEE-style unit is the smaller one. The posit's advantage is accuracy per bit *moved*: on eight of
 the ten problems `posit<48,2>` reached a residual 20 to 120 times below `cfloat<48,11>`.
@@ -63,7 +69,7 @@ the ten problems `posit<48,2>` reached a residual 20 to 120 times below `cfloat<
 1. **A 12- to 16-bit triangular-solve engine** for IC(0) and ILU(0): the
    [reservoir](reservoir-3d.md), [recirculating flow](double-glazing-2d.md) and
    [semiconductor](semiconductor-3d.md). Compare with IEEE half, which did as well as `posit<16,2>`
-   on two and better on the reservoir.
+   on two and better on the reservoir, and with the logarithmic `takum_log<16>`, the best 16-bit format there.
 2. **A 20- to 24-bit posit Krylov core** inside a 64-bit residual loop. `posit<24,2>` served nine of
    ten problems at a third of double's width, for 0.99 to 3.6 times the iterations.
 3. **An exact dot-product unit for 81-term rows**, for [elasticity](elasticity-3d.md). Its emulated
@@ -75,6 +81,7 @@ the ten problems `posit<48,2>` reached a residual 20 to 120 times below `cfloat<
 ## Still to be measured
 
 - Synthesis: area, delay and energy of posit and IEEE-style units at 12, 20, 24, 40 and 48 bits.
+- Logarithmic add units at 12 to 20 bits, by table and by polynomial.
 - `es` other than 2. A larger exponent field trades precision for range, which the reservoir and
   the semiconductor may prefer.
 - Scaling. Choosing the unit of density, which scales the right-hand side and the solution, gained four

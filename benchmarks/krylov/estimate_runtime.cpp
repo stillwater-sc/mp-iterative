@@ -6,7 +6,7 @@
 // Assembles each problem at `scale`, solves it in double for the iteration
 // count, and prices that count with cost_model.hpp and the measured rates. CSV
 // on stdout: operations per iteration and in total, and predicted seconds for
-// each type, naive and with the quire. A low precision may need more iterations
+// each type, naive and with the quire (none for a type without one). A low precision may need more iterations
 // than double (docs/applications/cost-model.md lists how many more were seen).
 #include <cstdio>
 #include <cstdlib>
@@ -60,21 +60,28 @@ int main(int argc, char* argv[]) try {
     const std::string problem = argc > 2 ? argv[2] : "all";
     const double scale = argc > 3 ? std::atof(argv[3]) : 1.0, rtol = argc > 4 ? std::atof(argv[4]) : 1e-8;
     std::printf("problem,n,nnz,method,iterations,ops_per_iteration,total_ops,type,naive_seconds,quire_seconds\n");
-    for (const auto& [name, make] : application_suite(scale)) {
-        if (problem != "all" && problem != name) continue;
+    int status = 0;
+    for (const auto& [name, make] : application_suite(scale, problem)) {
         const auto p = make();
         const auto s = shape_of(p);
         const auto o = solve_application<double>(p, rtol, 100000);
-        if (o.error_code != 0) std::fprintf(stderr, "%s: double did not converge in %d iterations\n", name.c_str(), o.iterations);
+        if (o.error_code != 0) {
+            std::fprintf(stderr, "%s: double did not converge in %d iterations, no estimate\n", name.c_str(), o.iterations);
+            status = 1;
+            continue;
+        }
         const auto naive = krylov_iteration_cost(p.method, p.param, s, p.pc, false);
         const auto quire = krylov_iteration_cost(p.method, p.param, s, p.pc, true);
-        for (const auto& t : types)
-            std::printf("%s,%.0f,%.0f,%s,%d,%.0f,%.3e,\"%s\",%.3g,%.3g\n", name.c_str(), s.n, s.nnz, krylov_name(p.method),
+        for (const auto& t : types) {
+            std::printf("%s,%.0f,%.0f,%s,%d,%.0f,%.3e,\"%s\",%.3g,", name.c_str(), s.n, s.nnz, krylov_name(p.method),
                         o.iterations, naive.total(), naive.total() * o.iterations, t.name.c_str(),
-                        o.iterations * predict_seconds(naive, t.rates), o.iterations * predict_seconds(quire, t.rates));
+                        o.iterations * predict_seconds(naive, t.rates));
+            if (t.rates.acc_mac > 0) std::printf("%.3g", o.iterations * predict_seconds(quire, t.rates));
+            std::printf("\n");
+        }
         std::fflush(stdout);
     }
-    return 0;
+    return status;
 } catch (const std::exception& e) {
     std::fprintf(stderr, "estimate_runtime: %s\n", e.what());
     return 1;

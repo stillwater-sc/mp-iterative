@@ -4,12 +4,17 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <exception>
 #include <iostream>
 #include <limits>
 #include <string>
 #include <vector>
 
 #include <sw/mp_iterative/benchmark/application_solver.hpp>
+#include <universal/number/bposit/bposit.hpp>
+#include <universal/number/lns/lns.hpp>
+#include <universal/number/takum/takum.hpp>
+#include <universal/number/takum/takum_log.hpp>
 
 namespace {
 
@@ -41,6 +46,19 @@ double worst_row_sum(const assembly& A) {
 }
 
 } // namespace
+
+template <typename F>
+bool throws(F f) {
+    try { f(); } catch (const std::exception&) { return true; }
+    return false;
+}
+
+template <typename T>
+void solves(const std::string& type) {
+    const auto p = reservoir_3d(6);
+    const auto o = solve_application<T>(p, 1e-8, 200);
+    check(o.error_code == 0 && o.residual <= 2e-8, type + ": solves the reservoir, residual " + std::to_string(o.residual));
+}
 
 int main() {
     std::size_t count = 0;
@@ -96,6 +114,37 @@ int main() {
     bad[0] = std::numeric_limits<double>::quiet_NaN();
     check(std::isnan(componentwise_error(small, bad, ones)), "componentwise_error keeps a NaN");
     check(forward_error(small, ones, std::vector<double>(small.n(), 0.0)) == 4.0, "forward_error with a zero reference");
+    auto zero = ones;
+    zero[0] = 0;
+    check(std::isnan(componentwise_error(small, bad, zero)), "componentwise_error keeps a NaN where the reference is zero");
+
+    // Bad requests are refused: a scale that would wrap, a name that is not
+    // there, an inner solve out of iterations, a preconditioner of the projector.
+    check(throws([] { application_suite(-0.1); }) && throws([] { application_suite(std::nan("")); }), "a bad scale throws");
+    check(throws([] { application_suite(1.0, "heat_sink"); }), "an unknown problem throws");
+    check(application_suite(1.0, "stokes_3d").size() == 1, "one problem by name");
+    check(throws([&] { reference_solution(small, 0); }), "a reference without iterations throws");
+    check(throws([&] { double_iterations(small, 1e-8, 1); }), "a baseline that does not converge throws");
+    const auto scan = tomography_3d(6);
+    check(throws([&] { solve_application<double>(scan, scan.method, scan.param, precond::jacobi, 1e-8, 10, scan.b); }),
+          "the normal equations refuse a preconditioner");
+
+    // Even the smallest heat sink is heated.
+    for (std::size_t m = 4; m <= 24; ++m) check(norm2(heat_sink_2d(m).b) > 0, "heat sink: heated at m = " + std::to_string(m));
+
+    // One correction that meets the tolerance without halving the residual.
+    application_problem two{"two", assembly(2, 2), {1.0, 1.0}, krylov_method::cg};
+    two.A.add(0, 0, 1.0);
+    two.A.add(1, 1, 4.0);
+    const auto once = refine<double>(two, 0.75, 0.9, 1);
+    check(once.outer == 1 && once.converged, "refine: converged is judged after the last correction");
+
+    // The tapered and logarithmic formats run through the solvers.
+    solves<sw::universal::bposit<48, 6, 5>>("bposit<48,6,5>");
+    solves<sw::universal::takum<48>>("takum<48>");
+    solves<sw::universal::takum_log<48>>("takum_log<48>");
+    solves<sw::universal::lns<48, 36, std::uint32_t>>("lns<48,36>");
+
     small.b.assign(small.n(), 0.0);
     check(refine<double>(small, 1e-8, 1e-2, 10).converged, "refine: a zero right-hand side is solved by zero");
 
