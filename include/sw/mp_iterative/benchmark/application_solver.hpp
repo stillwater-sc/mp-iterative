@@ -177,6 +177,8 @@ inline double relative(double value, double scale) { return scale > 0 ? value / 
 template <typename T, typename Accumulator = void, typename PrecondT = T>
 solve_outcome solve_application(const application_problem& p, krylov_method method, int param, precond pc,
                                 double rtol, int max_iterations, const std::vector<double>& rhs) {
+    if constexpr (!std::is_same_v<T, PrecondT>)   // no preconditioner: nothing to round to PrecondT
+        if (pc == precond::none) return solve_application<T, Accumulator, T>(p, method, param, pc, rtol, max_iterations, rhs);
     using vector = mtl::vec::dense_vector<T>;
     if (p.normal_equations && pc != precond::none)
         throw std::invalid_argument(p.name + ": the normal equations take no preconditioner");

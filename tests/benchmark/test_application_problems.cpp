@@ -140,6 +140,12 @@ int main() {
     const auto once = refine<double>(two, 0.75, 0.9, 1);
     check(once.outer == 1 && once.converged, "refine: converged is judged after the last correction");
 
+    // Without a preconditioner its type has no effect.
+    const auto cooler = heat_sink_2d(12);
+    const auto plain = solve_application<double>(cooler, cooler.method, cooler.param, precond::none, 1e-8, 500, cooler.b);
+    const auto same = solve_application<double, void, float>(cooler, cooler.method, cooler.param, precond::none, 1e-8, 500, cooler.b);
+    check(plain.x == same.x, "precond::none ignores the preconditioner type");
+
     // The tapered and logarithmic formats run through the solvers.
     solves<sw::universal::bposit<48, 6, 5>>("bposit<48,6,5>");
     solves<sw::universal::takum<48>>("takum<48>");

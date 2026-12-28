@@ -9,6 +9,7 @@
 // y += alpha * x, so `add` is the mean time of those two loops less `mul`. The results are the
 // arithmetic_rates of cost_model.hpp. Run it on an otherwise idle machine.
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -45,11 +46,17 @@ double measure(F body) {
     return best;
 }
 
+/// Makes the compiler treat all of v as read, and memory as changed, so that no
+/// result is dropped and no loop is reused by the next repetition.
 template <typename T>
-void keep(const std::vector<T>& v) {
-    static volatile double sink;
-    sink = static_cast<double>(v[N / 2]);
-    static_cast<void>(sink);
+void keep(std::vector<T>& v) {
+#if defined(__GNUC__) || defined(__clang__)
+    __asm__ volatile("" : : "g"(v.data()) : "memory");
+#else
+    static T* volatile sink;
+    sink = v.data();
+    std::atomic_signal_fence(std::memory_order_seq_cst);
+#endif
 }
 
 template <typename T, typename Quire>

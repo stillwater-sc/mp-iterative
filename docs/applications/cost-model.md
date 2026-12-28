@@ -64,8 +64,8 @@ do the norms: MTL5's solvers always compute those in the working type.
 | `takum<64>` | 24 | 13 | 250 | n/a | n/a |
 | `lns<24,15>` | 95 | 1.7 | 1.6 | n/a | n/a |
 | `lns<32,23>` | 115 | 1.6 | 1.4 | n/a | n/a |
-| `lns<40,31>` | 160 | 2.6 | 2.7 | n/a | n/a |
-| `lns<48,36>` | 192 | 2.1 | 2.9 | n/a | n/a |
+| `lns<40,31>` | 146 | 10 | 2.7 | n/a | n/a |
+| `lns<48,36>` | 176 | 11 | 2.9 | n/a | n/a |
 | `takum_log<32>` | 63 | 11 | 9.6 | n/a | n/a |
 | `takum_log<40>` | 63 | 11 | 9.8 | n/a | n/a |
 | `takum_log<48>` | 75 | 10 | 17 | n/a | n/a |

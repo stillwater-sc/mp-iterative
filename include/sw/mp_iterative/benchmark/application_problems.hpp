@@ -247,6 +247,9 @@ inline std::array<std::array<double, 24>, 24> hex_stiffness(double nu) {
 
 /// A 3:1:1 beam clamped at x = 0 and pulled down at its tip, with soft (E =
 /// 1e-3) spherical pores. Up to 81 entries per row; SPD; `nu` near 0.5 locks it.
+/// Every element has the stiffness of a unit cube, so the displacement is in
+/// units of the element size: a common factor changes neither the iterations nor
+/// the relative residual, but compare deflections across m only after scaling.
 inline application_problem elasticity_3d(std::size_t m, double nu = 0.3) {
     const detail::grid3 e{3 * m, m, m};
     const detail::grid3 g{3 * m, m + 1, m + 1};   // free nodes: the plane x = 0 is clamped

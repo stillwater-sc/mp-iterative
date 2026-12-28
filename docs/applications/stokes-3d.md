@@ -65,7 +65,7 @@ run and one of 2.5 times double's iterations.
 
 ## Mixed-precision opportunities
 
-- Refinement around `posit<20,2>` converges in 267 inner iterations, the same count as `posit<24,2>` and `float`. `posit<16,2>` stops at 1.4e-8, just short.
+- Refinement around `posit<20,2>` converges in 267 inner iterations, as with `posit<24,2>`; `float` takes 264. `posit<16,2>` stops at 1.4e-8, just short.
 - With exact accumulation, `posit<32,2>` holds a residual of 6.8e-8 past convergence; without it the residual drifts back up to 1.3e-4.
 - `posit<48,2>` needs 150 iterations, as double does, and its floor is 120 times below `cfloat<48,11>`.
 
