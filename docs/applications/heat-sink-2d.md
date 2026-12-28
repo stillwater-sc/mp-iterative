@@ -92,7 +92,7 @@ $\sqrt{\kappa}$ predicts:
 
 ## How much does the material contrast cost?
 
-Copper solids, with air made less and less conductive, iterations to 1e-8:
+Copper solids, with air made less and less conductive, iterations to 1e-8, and the lowest residual as defined above:
 
 | contrast | CG in double, no preconditioner | CG + Jacobi, double | CG + Jacobi, `posit<48,2>` | lowest residual, `posit<40,2>` |
 |---|---|---|---|---|
@@ -108,7 +108,7 @@ iterations, and raises the floor of `posit<40,2>` about threefold. The grid is w
 ## Which sums need to be exact?
 
 CG adds up products in two places: the rows of $Ax$, five terms each, and two dot products over all unknowns. A quire
-can go in either. Lowest residual reached:
+can go in either. Lowest residual, defined as in the first table:
 
 | type | neither | dot products only | $Ax$ only | both |
 |---|---|---|---|---|

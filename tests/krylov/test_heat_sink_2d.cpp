@@ -68,6 +68,17 @@ void physics() {
     const auto scaled = solve_spd<double>(heat_sink_2d(m, t), {.rtol = 1e-12});
     check(std::abs(scaled.x[0] / r.x[0] - 12) < 1e-8, "scales with power and width");
 
+    // Conductivities whose product is out of range.
+    for (const double k : {1e200, 1e-200}) {
+        const auto extreme = heat_sink_2d(4, heat_sink_params::uniform(k));
+        const auto one = heat_sink_2d(4, heat_sink_params::uniform(1));
+        bool scaled_matrix = true;
+        for (std::size_t i = 0; i < 16; ++i)
+            for (const auto& [j, v] : extreme.A.row(i))
+                scaled_matrix = scaled_matrix && std::abs(v / k - one.A.row(i).at(j)) < 1e-12;
+        check(scaled_matrix, "a uniform conductivity only scales the matrix");
+    }
+
     check(refused([] { heat_sink_2d(8, {.k_air = 0}); }), "a zero conductivity is refused");
     check(refused([] { heat_sink_2d(8, {.width = -1}); }), "a negative width is refused");
     check(refused([] { heat_sink_2d(8, {.fins = 0}); }), "no fins are refused");
@@ -113,6 +124,14 @@ void observer() {
     check(in_order, "the observer sees every iterate once, from 0");
     check(falling, "CG lowers the energy norm of the error in every iteration");
     check(last == r.x, "the last iterate seen is the solution");
+
+    // MTL5 scales a system this small in float; the observer must not notice.
+    heat_sink_params faint;
+    faint.power = 1e-20;
+    const auto f = solve_spd<float>(heat_sink_2d(16, faint), {.rtol = 1e-3}, [&](int, const auto& x, double) {
+        for (std::size_t i = 0; i < p.n(); ++i) last[i] = x(i);
+    });
+    check(f.error_code == 0 && f.x[0] > 0 && last == f.x, "iterates of a scaled solve are in the units of b");
 
     // Watching, and routing the product through an operator, change nothing.
     const auto plain = solve_application<double>(p, 1e-8, 1000);

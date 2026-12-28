@@ -40,6 +40,35 @@ struct spd_options {
     int max_iterations = 1000;
 };
 
+namespace detail {
+
+/// M, and the power of two by which MTL5's cg scaled the system it is solving.
+/// From x = 0 the first residual M sees is s b.
+template <typename T, typename Precond>
+struct scale_reading_precond {
+    const Precond& M;
+    const mtl::vec::dense_vector<T>& b;
+    double& scale;
+    mutable bool read = false;
+
+    template <typename VecZ, typename VecR>
+    void solve(VecZ& z, const VecR& r) const {
+        if (!read) {
+            read = true;
+            double largest = 0, seen = 0;
+            for (std::size_t i = 0; i < b.size(); ++i)
+                if (const double v = std::abs(static_cast<double>(b(i))); v > largest) {
+                    largest = v;
+                    seen = std::abs(static_cast<double>(r(i)));
+                }
+            if (largest > 0 && seen > 0 && std::isfinite(seen / largest)) scale = std::exp2(std::round(std::log2(seen / largest)));
+        }
+        M.solve(z, r);
+    }
+};
+
+} // namespace detail
+
 /// observe(k, x, r) sees iterate k as a dense_vector<T> and the relative
 /// residual the solver believes in; k = 0 is the zero initial guess.
 template <typename T, typename MatvecAcc = void, typename DotAcc = void, typename Observer>
@@ -54,8 +83,13 @@ solve_outcome solve_spd(const application_problem& p, const spd_options& o, Obse
 
     using clock = std::chrono::steady_clock;
     clock::time_point start, stop;
+    double scale = 1;   // of x while cg runs
+    vector unscaled(n);
     observing_iteration iter(mtl::itl::basic_iteration<T>(b, o.max_iterations, T(o.rtol)), [&](int k, T r) {
-        observe(k, static_cast<const vector&>(x), relative(static_cast<double>(r), b_norm));
+        const double believed = relative(static_cast<double>(r), b_norm);
+        if (scale == 1) return observe(k, static_cast<const vector&>(x), believed);
+        for (std::size_t i = 0; i < n; ++i) unscaled(i) = x(i) * T(1 / scale);
+        observe(k, static_cast<const vector&>(unscaled), believed);
     });
 
     // r = b - A x
@@ -98,9 +132,10 @@ solve_outcome solve_spd(const application_problem& p, const spd_options& o, Obse
         }
         case spd_method::cg: {
             const application_precond<T> M(p, o.pc, &A);
+            const detail::scale_reading_precond<T, application_precond<T>> reading{M, b, scale};
             const accumulating_operator<T, MatvecAcc> op(A);
             start = clock::now();
-            mtl::itl::cg<DotAcc>(op, x, b, M, iter);
+            mtl::itl::cg<DotAcc>(op, x, b, reading, iter);
             stop = clock::now();
             break;
         }

@@ -155,7 +155,10 @@ inline application_problem heat_sink_2d(std::size_t m, const heat_sink_params& s
     for (auto& v : p.b) v *= h * h;
     detail::for_each_face(g, [&](auto a, auto b, int) {
         const std::size_t r = g(a[0], a[1], a[2]), o = g(b[0], b[1], b[2]);
-        const double t = 2 * k[r] * k[o] / (k[r] + k[o]);
+        // Scaled by a power of two, which is exact, so that the product stays in range.
+        const int e = std::ilogb(std::max(k[r], k[o]));
+        const double kr = std::scalbn(k[r], -e), ko = std::scalbn(k[o], -e);
+        const double t = std::scalbn(2 * kr * ko / (kr + ko), e);
         p.A.add(r, r, t); p.A.add(o, o, t); p.A.add(r, o, -t); p.A.add(o, r, -t);
     });
     for (std::size_t i = 0; i < m; ++i) p.A.add(g(i, m - 1, 0), g(i, m - 1, 0), 2 * k[g(i, m - 1, 0)]);

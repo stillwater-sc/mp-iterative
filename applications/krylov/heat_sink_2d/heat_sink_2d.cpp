@@ -155,7 +155,8 @@ solve_outcome solve(const application_problem& p, const spd_options& o, const st
 /// "340", or "no" when the solve stopped without converging.
 std::string iterations(const solve_outcome& o) { return o.error_code == 0 ? std::to_string(o.iterations) : "no"; }
 
-/// A run to the tolerance, and the lowest residual the arithmetic reached.
+/// A run to the tolerance, and the lower of the final residuals of that run and
+/// a longer one: application_probe's definition. An iterate on the way can be lower.
 struct limits { solve_outcome at_tolerance; double floor; };
 
 // At most 3 times double's iterations to the tolerance. If it got there, on to
@@ -303,11 +304,8 @@ int main(int argc, char* argv[]) try {
     std::vector<long double> xl(p.n());
     const auto r = solve(p, o, type, cl.text("--matvec"), cl.text("--dot"), [&](int k, const auto& iterate, double believed) {
         if (!trace.is_open()) return;
-        double peak = 0;
-        for (std::size_t i = 0; i < p.n(); ++i) {
-            xl[i] = x[i] = static_cast<double>(iterate(i));
-            peak = std::max(peak, x[i]);
-        }
+        for (std::size_t i = 0; i < p.n(); ++i) xl[i] = x[i] = static_cast<double>(iterate(i));
+        const double peak = *std::max_element(x.begin(), x.end());
         trace << k << ',' << believed << ',' << relative(norm2(double_residual(p, xl, p.b)), norm2(p.b)) << ','
               << forward_error(p, x, reference) << ',' << energy_error(p, x, reference) << ',' << peak << '\n';
     });
