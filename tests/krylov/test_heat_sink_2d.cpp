@@ -87,16 +87,18 @@ void physics() {
     check(refused([] { heat_sink_2d(8, {.width = -1}); }), "a negative width is refused");
     check(refused([] { heat_sink_2d(8, heat_sink_params::uniform(1e308)); }), "a matrix out of range is refused");
     check(refused([] { heat_sink_2d(8, {.power = 1e300, .width = 1e50}); }), "a right-hand side out of range is refused");
+    check(refused([] { heat_sink_2d(8, {.power = 1e-300, .width = 1e-150}); }), "a right-hand side that underflows is refused");
+    check(refused([] { solve_spd<float>(heat_sink_2d(8, {.power = 1e-60}), {}); }), "and one that underflows in the solver's type");
     for (const double w : {1e200, 1e-200}) check(refused([&] { heat_sink_2d(8, {.width = w}); }), "an area out of range is refused");
     check(refused([] { heat_sink_2d(8, {.fins = 0}); }), "no fins are refused");
 }
 
 void contrast() {
     // With the diagonal preconditioner, material contrast hardly costs CG anything.
-    const int uniform = solve_spd<double>(heat_sink_2d(24, heat_sink_params::with_contrast(1)), {}).iterations;
+    const auto uniform = solve_spd<double>(heat_sink_2d(24, heat_sink_params::with_contrast(1)), {});
     const auto extreme = solve_spd<double>(heat_sink_2d(24, heat_sink_params::with_contrast(1e6)), {});
-    check(extreme.error_code == 0 && extreme.iterations < 2 * uniform,
-          "contrast 1e6: " + std::to_string(extreme.iterations) + " iterations, " + std::to_string(uniform) + " at contrast 1");
+    check(uniform.error_code == 0 && extreme.error_code == 0 && extreme.iterations < 2 * uniform.iterations,
+          "contrast 1e6: " + std::to_string(extreme.iterations) + " iterations, " + std::to_string(uniform.iterations) + " at contrast 1");
 }
 
 void solvers() {

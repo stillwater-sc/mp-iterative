@@ -80,6 +80,8 @@ solve_outcome solve_spd(const application_problem& p, const spd_options& o, Obse
     vector b(n), x(n, T(0));
     for (std::size_t i = 0; i < n; ++i) b(i) = T(p.b[i]);
     const double b_norm = static_cast<double>(mtl::two_norm(b));
+    for (std::size_t i = 0; i < n; ++i)
+        if (p.b[i] != 0 && b(i) == T(0)) throw std::invalid_argument(p.name + ": the right-hand side is out of the type's range");
 
     using clock = std::chrono::steady_clock;
     clock::time_point start, stop;
