@@ -122,24 +122,34 @@ inline op_counts precond_cost(precond p, const problem_shape& s) {
     return c;
 }
 
-/// Operations of one iteration. With `accumulator`, products with A and dot
-/// products are summed in a super-accumulator and rounded once each.
+/// Operations of one iteration. With `matvec_accumulator` the row sums of the
+/// products with A go through a super-accumulator and are rounded once each,
+/// with `dot_accumulator` the dot products.
 inline op_counts krylov_iteration_cost(krylov_method m, int param, const problem_shape& s,
-                                       precond pc, bool accumulator) {
+                                       precond pc, bool matvec_accumulator, bool dot_accumulator) {
     const krylov_kernels k = kernels_per_iteration(m, param);
     op_counts c;
-    const double reductions = k.matvecs * s.nnz + k.dots * s.n;
-    if (accumulator) {
-        c.acc_mac = reductions;
-        c.acc_round = k.matvecs * (s.row_sums > 0 ? s.row_sums : s.n) + k.dots;
-    } else {
-        c.add = reductions;
-        c.mul = reductions;
-    }
+    const auto sums = [&c](bool accumulator, double products, double results) {
+        if (accumulator) {
+            c.acc_mac += products;
+            c.acc_round += results;
+        } else {
+            c.add += products;
+            c.mul += products;
+        }
+    };
+    sums(matvec_accumulator, k.matvecs * s.nnz, k.matvecs * (s.row_sums > 0 ? s.row_sums : s.n));
+    sums(dot_accumulator, k.dots * s.n, k.dots);
     c.add += k.vec_add * s.n + k.matvecs * s.updates;
     c.mul += k.vec_mul * s.n + k.matvecs * s.updates;
     c.div += k.vec_div * s.n;
     return c + k.pc_applies * precond_cost(pc, s);
+}
+
+/// The same with both kinds of sum in the accumulator, or neither.
+inline op_counts krylov_iteration_cost(krylov_method m, int param, const problem_shape& s,
+                                       precond pc, bool accumulator) {
+    return krylov_iteration_cost(m, param, s, pc, accumulator, accumulator);
 }
 
 /// Nanoseconds per operation of one number type on one machine.

@@ -6,6 +6,7 @@
 #include <iostream>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include <sw/mp_iterative/benchmark/counting_scalar.hpp>
@@ -155,6 +156,14 @@ void accumulators() {
     const auto both = counts<counting_accumulator, counting_accumulator>(p), none = counts<void, void>(p);
     check(matvec.acc_round >= 5 * n && matvec.acc_mac * n == matvec.acc_round * nnz, "the first accumulator sums the rows of A x only");
     check(dot.acc_round >= 10 && dot.acc_mac == dot.acc_round * n, "the second sums the dot products only");
+    // What the cost study prices: five iterations, plus the first and last look
+    // at the true residual.
+    for (const auto& [measured, a, d] : {std::tuple{none, false, false}, {matvec, true, false}, {dot, false, true}, {both, true, true}}) {
+        const auto model = krylov_iteration_cost(krylov_method::cg, 0, shape_of(p), precond::jacobi, a, d);
+        const auto near = [&](double counted, double predicted) { return counted >= 5 * predicted && counted <= 7 * predicted + 4 * n; };
+        check(near(measured.add, model.add) && near(measured.mul, model.mul) && near(measured.acc_mac, model.acc_mac) &&
+                  near(measured.acc_round, model.acc_round), "the cost model counts each accumulator's sums");
+    }
     check(both.acc_mac == matvec.acc_mac + dot.acc_mac && none.acc_mac == 0, "together they cover both");
 }
 

@@ -80,9 +80,11 @@ Eight problem and type pairs of the first ten types were timed on pinned cores, 
 - with a quire: from 18% below to 19% above, except `cfloat<40,8>`, which ran 1.7 times faster
   than predicted;
 - for the newer types, without a quire, on the reservoir and Stokes: `bposit<48,6,5>` 29 to 31% below, `takum<48>` 6 to 18%
-  below, `takum_log<48>` 5 to 11% below, `lns` from 4% below to 16% above.
+  below, `takum_log<48>` 5 to 11% below, `lns` from 4% below to 16% above;
+- on the [heat sink](heat-sink-2d.md) at three sizes up to 36,864 unknowns, without a quire: posits 7 to 18% below, `cfloat<48,11>`
+  20 to 31% below, `takum<48>` 28 to 32% below; with one, from 15% below to 15% above.
 
-So add 25% to a naive estimate, 45% for a `bposit`, as the tables on the application pages do for posits. The iteration count is
+So add 25% to a naive estimate, 45% to 50% for a `bposit`, a `takum` or `cfloat<48,11>`, as the tables on the application pages do for posits. The iteration count is
 the larger uncertainty: take it from a double run, then allow for the type. `posit<48,2>` needed at
 most 1.4 times double's count, `posit<40,2>` up to 1.9 times where it converged.
 
@@ -104,6 +106,6 @@ cmake --build build -j --target calibrate_arithmetic estimate_runtime
 ./build/benchmarks/krylov/estimate_runtime rates.csv reservoir_3d 4
 ```
 
-The last argument scales the grid. The tool solves the problem in double for the iteration count
+The heat sink application does both in one step, with `--study cost`. The last argument above scales the grid. The tool solves the problem in double for the iteration count
 and prints the predicted time for every type. In your own code, call `krylov_iteration_cost` and
 `predict_seconds` from `sw/mp_iterative/benchmark/cost_model.hpp`.

@@ -11,6 +11,10 @@ Format follows [Conventional Commits](https://www.conventionalcommits.org/).
 - `applications/krylov/heat_sink_2d`: the prototype grown into an application, with materials, heat, geometry,
   solver, number type and accumulators on the command line, a per-iteration trace, and studies of the
   order of accuracy, material contrast, solvers and accumulators.
+- Its fifth study, `--study cost`, sets the run time the cost model predicts next to the measured one, for grids up to
+  192². At that size `posit<48,2>` and `takum<48>` still reach 1e-8 and `cfloat<48,11>` does not.
+- `scripts/plot_convergence.py`: graphs of error and residual against iteration, for the solvers and for five number types.
+- `benchmark/calibration.hpp`: the speed of a number type, measured where it is needed.
 - `observing_iteration.hpp`: an observer that sees the iterates of MTL5's solvers without re-solving.
 - `split_accumulator.hpp`: separate accumulators for the matrix product and the dot products (#32).
 - `benchmark/spd_solvers.hpp`: CG, steepest descent, SOR and Jacobi behind one interface.
