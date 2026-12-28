@@ -123,14 +123,19 @@ def spread(values, gap):
     return placed
 
 
+def drawable(t, column):
+    """The samples of `column` that a logarithmic axis can show: finite and positive."""
+    return t[np.isfinite(t[column]) & (t[column] > 0)]
+
+
 def precision(runs, path, solver, error="forward_error", what="Relative error in the solution"):
     """Error on the left, residual on the right, for the types in `runs`."""
     fig, panels = plt.subplots(1, 2, figsize=(11, 4.6), sharey=True)
     axes(panels[0], what, f"iteration of {solver}")
     axes(panels[1], "Relative residual: true, and (dashed) the solver's own", f"iteration of {solver}")
     end = max(t["iteration"][-1] for t in runs.values())
-    lowest = min(np.nanmin(t[c][t[c] > 0]) for t in runs.values() for c in (error, "true_residual"))
-    highest = max(np.nanmax(t[c]) for t in runs.values() for c in (error, "true_residual"))
+    shown = np.concatenate([drawable(t, c)[c] for t in runs.values() for c in (error, "true_residual")])
+    lowest, highest = shown.min(), shown.max()
     low, high = np.floor(np.log10(lowest)) - 0.5, np.ceil(np.log10(highest)) + 0.5
     for name, (color, _) in TYPES.items():
         t = runs[name]
@@ -138,9 +143,11 @@ def precision(runs, path, solver, error="forward_error", what="Relative error in
         panels[1].plot(t["iteration"], t["true_residual"], color=color, linewidth=2)
         panels[1].plot(t["iteration"], t["solver_residual"], color=color, linewidth=1.1, linestyle=(0, (3, 2)))
     for ax, column in zip(panels, (error, "true_residual")):
-        last = [np.log10(runs[name][column][-1]) for name in TYPES]
-        for name, value, place in zip(TYPES, last, spread(last, (high - low) / 22)):
-            ax.annotate(name, (runs[name]["iteration"][-1], 10**value), (end * 1.02, 10**place), textcoords="data",
+        # A run can end on zero or NaN: its label belongs to the last point that is drawn.
+        ends = {name: drawable(runs[name], column)[-1] for name in TYPES if drawable(runs[name], column).size}
+        places = spread([np.log10(t[column]) for t in ends.values()], (high - low) / 22)
+        for (name, t), place in zip(ends.items(), places):
+            ax.annotate(name, (t["iteration"], t[column]), (end * 1.02, 10**place), textcoords="data",
                         va="center", fontsize=9, color=INK)
         ax.set_xlim(0, end * 1.24)
         ax.set_xticks([k for k in ax.get_xticks() if 0 <= k <= end])
