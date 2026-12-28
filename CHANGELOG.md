@@ -7,6 +7,14 @@ Format follows [Conventional Commits](https://www.conventionalcommits.org/).
 
 ### Added
 
+#### 2D heat sink application (epic #54)
+- `applications/krylov/heat_sink_2d`: the prototype grown into an application, with materials, heat, geometry,
+  solver, number type and accumulators on the command line, a per-iteration trace, and studies of the
+  order of accuracy, material contrast, solvers and accumulators.
+- `observing_iteration.hpp`: an observer that sees the iterates of MTL5's solvers without re-solving.
+- `split_accumulator.hpp`: separate accumulators for the matrix product and the dot products (#32).
+- `benchmark/spd_solvers.hpp`: CG, steepest descent, SOR and Jacobi behind one interface.
+
 #### Krylov applications (epics #54 to #63)
 - Prototypes of ten applications in `benchmark/application_problems.hpp` and
   `application_solver.hpp`: heat sink, recirculating flow, reservoir, elasticity, pressure

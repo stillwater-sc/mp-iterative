@@ -2,7 +2,8 @@
 
 ![How the solution takes shape](../img/applications/heat_sink_2d.png)
 
-**Solvers:** CG (with steepest descent, Jacobi and SOR as the foils). **Status:** working prototype; the full application is tracked in
+**Solvers:** CG (with steepest descent, Jacobi and SOR as the foils). **Status:** the application runs, with four studies. The full-size
+precision sweep and the animation are still to come, tracked in
 [#54](https://github.com/stillwater-sc/mp-iterative/issues/54).
 
 ## What
@@ -17,13 +18,28 @@ This is the gentle start. In 2D a sparse direct solver is perfectly good, so nob
 
 CG minimizes the energy norm of the error over the growing space $\mathrm{span}\{b, Ab, A^2b, \dots\}$, with a three-term recurrence that stores four vectors. Without a preconditioner, CG misses $10^{-8}$ within 3000 iterations. With the diagonal (Jacobi) preconditioner it takes 338.
 
+Here is what that is worth against the methods CG replaced, on the same $48^2$ grid, to the same residual of 1e-8:
+
+| method | iterations | relative to CG |
+|---|---|---|
+| Jacobi | 74,854 | 221 |
+| steepest descent, Jacobi preconditioner | 74,860 | 221 |
+| Gauss-Seidel | 37,442 | 111 |
+| SOR, $\omega=1.9$ | 2,012 | 6.0 |
+| SOR, $\omega=1.95$, the best of six | 844 | 2.5 |
+| CG, Jacobi preconditioner | 338 | 1 |
+
+Steepest descent uses the same residual, the same preconditioner and the best step length, and is no better than
+Jacobi. What it lacks is memory: CG makes each direction conjugate to the earlier ones. SOR comes close only
+with the right $\omega$, and at $\omega=1.99$ it needs 1,950. CG has nothing to tune.
+
 ## How the solution evolves
 
 Heat enters at the two hot spots and spreads one cell per iteration. At iteration 22 the die is only half warm. The plateau across the copper forms between iterations 22 and 69; after that CG only polishes. The residual *rises* above 1 on the way: CG minimizes the energy norm of the error, not the residual.
 
 ## Where the numerics get hard
 
-- **Conductivity jumps.** $k$ runs from 0.026 W/mK (air) to 400 (copper), a contrast of 15,000. The matrix entries inherit it, and so does the condition number.
+- **Conductivity jumps.** $k$ runs from 0.026 W/mK (air) to 400 (copper), a contrast of 15,000. The matrix entries inherit it, and plain CG pays for it. The diagonal preconditioner removes nearly all of that cost, as the table below shows.
 - **Small sums of large terms.** In copper the temperature is almost flat, so $Ax$ subtracts nearly equal numbers. The rounding error of $Ax$ is relative to $\|A\|\|x\|$, not to $\|b\|$, and it sets the lowest residual a type can reach.
 - **Lost conjugacy.** Rounding makes the search directions drift from $A$-conjugate, and CG spends extra iterations repairing the damage.
 
@@ -61,6 +77,53 @@ run and one of 2.5 times double's iterations.
 
 "n/a": Universal has no exact accumulator for that type. [Number formats](number-formats.md) compares the families.
 
+## Is it right?
+
+With uniform conductivity and a heat source chosen so that $T=(1+3x^2-2x^3)(1-y^2)$, the answer is known. The error falls by
+four when the grid is refined by two, the second order the scheme promises, and the iterations double, as
+$\sqrt{\kappa}$ predicts:
+
+| grid | largest error | order | CG iterations to 1e-12, no preconditioner |
+|---|---|---|---|
+| 16² | 2.3e-3 | | 77 |
+| 32² | 5.8e-4 | 1.98 | 157 |
+| 64² | 1.4e-4 | 1.99 | 319 |
+| 128² | 3.6e-5 | 2.00 | 646 |
+
+## How much does the material contrast cost?
+
+Copper solids, with air made less and less conductive, iterations to 1e-8, and the lowest residual as defined above:
+
+| contrast | CG in double, no preconditioner | CG + Jacobi, double | CG + Jacobi, `posit<48,2>` | lowest residual, `posit<40,2>` |
+|---|---|---|---|---|
+| 1 | 260 | 257 | 257 | 1.5e-8 |
+| 10 | 382 | 287 | 287 | 3.1e-8 |
+| 100 | 692 | 310 | 310 | 3.3e-8 |
+| 1e4 | 2,349 | 312 | 312 | 5.3e-8 |
+| 1e6 | 3,547 | 312 | 312 | 4.4e-8 |
+
+We expected contrast to make the problem hard. With the diagonal preconditioner it does not: a millionfold contrast costs 21% more
+iterations, and raises the floor of `posit<40,2>` about threefold. The grid is what makes the system hard.
+
+## Which sums need to be exact?
+
+CG adds up products in two places: the rows of $Ax$, five terms each, and two dot products over all unknowns. A quire
+can go in either. Lowest residual, defined as in the first table:
+
+| type | neither | dot products only | $Ax$ only | both |
+|---|---|---|---|---|
+| `posit<32,2>` | 1.3e-5 | 1.4e-5 | 2.6e-6 | 2.7e-6 |
+| `cfloat<40,8>` | 6.6e-7 | 2.5e-7 | 9.5e-8 | 9.4e-8 |
+| `posit<40,2>` | 5.8e-8 | 4.1e-8 | 1.3e-8 | 1.3e-8 |
+| `posit<48,2>` | 4.3e-10 | 4.3e-10 | 4.2e-10 | 4.2e-10 |
+
+**It is the short sums that matter, not the long ones.** An exact $Ax$ gives all of the gain, and exact dot products next to
+it add nothing. An error in a dot product only makes a step a little too long or too short, and CG corrects that later. An error in $Ax$
+goes straight into the residual. A fused multiply-add, one rounding per term in place of two, changes little in either place.
+
+For hardware that is good news: an exact sum of five terms needs fewer guard bits than one of any length. What it saves in
+area has not been measured. At 48 bits neither is needed on this problem.
+
 ## Mixed-precision opportunities
 
 - This is the clearest quire demonstration at 40 bits: `posit<40,2>` stalls at 5.8e-8 with ordinary accumulation, and with a quire it stops after 342 iterations at 1.25e-8, just above the tolerance.
@@ -95,7 +158,7 @@ throughout. "Fails" means not within five times that.
 | `posit<32,2>` | 615 |
 | `float` | 588 |
 
-**Hardware candidate:** A 5-term fused dot product (or a small quire) in 40-bit posit feeding a 48-bit vector unit. See [hardware opportunities](hardware.md).
+**Hardware candidate:** A 5-term fused dot product (or a small quire) in 40-bit posit feeding a 48-bit vector unit. The dot products can stay ordinary. See [hardware opportunities](hardware.md).
 
 ## What a run costs
 
@@ -110,6 +173,23 @@ counts and 25% added for the model's known bias. See [the cost model](cost-model
 
 ## Try it
 
+The application is built by default. Without options it solves the standard case in double and
+reports the hottest spot:
+
+```bash
+cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j --target heat_sink_2d
+export MTL5_NUM_THREADS=1
+app=./build/applications/krylov/heat_sink_2d/heat_sink_2d
+$app
+$app --type "posit<40,2>" --matvec quire --trace history.csv    # every iterate's residual and errors
+$app --k-interface 1 --fins 8 --grid 96                         # worse paste, more fins
+$app --study solvers                                            # also: order, contrast, accumulators
+$app --study accumulators --type "posit<40,2>"                  # one type; all of them take minutes
+$app --help
+```
+
+The probes compare more types:
+
 ```bash
 cmake -B build -DCMAKE_BUILD_TYPE=Release -DMPITERATIVE_BUILD_BENCHMARKS=ON
 cmake --build build -j --target application_probe mixed_precision_probe
@@ -120,10 +200,9 @@ export MTL5_NUM_THREADS=1
 
 ## Questions to explore
 
-- **Uniform conductivity**: baseline, known solution.
-- **Contrast sweep 1 to 1e6**: conditioning from the material alone.
-- **Jacobi, SOR, steepest descent, CG**: why Krylov.
-- **Naive, FMA and quire at 32, 40 and 48 bits**: accumulation error in $Ax$.
+- **More fins, or a poorer interface**: which cools the die more, and which changes the iteration count?
+- **SOR against the grid**: does the best $\omega$ stay at 1.95?
+- **The trace of `float`**: where do the residual CG believes in and the true one part ways?
 - **Grid 48², 96², 192²**: cost model.
 
 Next: [2D recirculating flow: the nonsymmetric solver bake-off](double-glazing-2d.md)

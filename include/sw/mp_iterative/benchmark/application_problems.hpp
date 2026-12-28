@@ -111,32 +111,62 @@ inline double bernoulli(double x) { return std::abs(x) < 1e-8 ? 1 - x / 2 : x / 
 
 // --- 1. 2D heat: a chip, its interface layer and a finned heat sink ---
 
-/// Steady conduction, conductivity 0.026 (air) to 400 W/mK (copper); two hot
-/// spots in the die, ambient at the fin tips. SPD, 5-point.
-inline application_problem heat_sink_2d(std::size_t m) {
+/// Materials, heat and geometry of the cross-section. Lengths are fractions of
+/// `width`; the layers from the bottom are die, interface, base and fins.
+struct heat_sink_params {
+    double k_die = 150, k_interface = 5, k_sink = 400, k_air = 0.026;   ///< W/mK
+    double power = 1e4;      ///< heat in the two hot spots, W/m^3
+    double width = 1;        ///< m
+    std::size_t fins = 5;    ///< as wide as the gaps between them
+    /// When set, the heat at (x, y) in place of the hot spots, W/m^3.
+    std::function<double(double, double)> source{};
+
+    /// One conductivity everywhere.
+    static heat_sink_params uniform(double k) { return {.k_die = k, .k_interface = k, .k_sink = k, .k_air = k}; }
+    /// Copper solids, and air `contrast` times less conductive.
+    static heat_sink_params with_contrast(double contrast) {
+        return {.k_die = 400, .k_interface = 400, .k_sink = 400, .k_air = 400 / contrast};
+    }
+};
+
+/// Steady conduction: the temperature above ambient, which the fin tips have;
+/// the other sides are insulated. SPD, 5-point, harmonic means at the faces.
+inline application_problem heat_sink_2d(std::size_t m, const heat_sink_params& s = {}) {
+    for (const double v : {s.k_die, s.k_interface, s.k_sink, s.k_air, s.width})
+        if (!(v > 0 && std::isfinite(v))) throw std::invalid_argument("heat sink: conductivities and width must be positive");
+    if (m == 0 || s.fins == 0) throw std::invalid_argument("heat sink: needs cells and fins");
     const detail::grid3 g{m, m, 1};
     std::vector<double> k(g.size());
     std::vector<double> q(g.size(), 0.0);
     for (std::size_t j = 0; j < m; ++j)
         for (std::size_t i = 0; i < m; ++i) {
             const double x = (i + 0.5) / m, y = (j + 0.5) / m;
-            double c = 0.026;                                               // air between the fins
-            if (y < 0.15) c = 150;                                          // silicon die
-            else if (y < 0.20) c = 5;                                       // thermal interface
-            else if (y < 0.35) c = 400;                                     // copper base
-            else if (static_cast<int>(x * 10) % 2 == 0) c = 400;            // fins
+            double c = s.k_air;                                             // between the fins
+            if (y < 0.15) c = s.k_die;
+            else if (y < 0.20) c = s.k_interface;
+            else if (y < 0.35) c = s.k_sink;                                // base
+            else if (std::fmod(std::floor(x * (2.0 * s.fins)), 2) == 0) c = s.k_sink;   // fins
             k[g(i, j, 0)] = c;
-            if ((j == 0 || y < 0.05) && ((x > 0.2 && x < 0.35) || (x > 0.6 && x < 0.7))) q[g(i, j, 0)] = 1e4;
+            if (s.source) q[g(i, j, 0)] = s.source(x, y);
+            else if ((j == 0 || y < 0.05) && ((x > 0.2 && x < 0.35) || (x > 0.6 && x < 0.7))) q[g(i, j, 0)] = s.power;
         }
     application_problem p{"heat_sink_2d", assembly(g.size(), g.size()), q, krylov_method::cg, 0, precond::jacobi};
-    const double h = 1.0 / m;
-    for (auto& v : p.b) v *= h * h;
+    const double h = s.width / m;
+    if (!std::isnormal(h * h)) throw std::invalid_argument("heat sink: the area of a cell is out of range");
+    for (auto& v : p.b)
+        if (v != 0 && !std::isnormal(v *= h * h)) throw std::invalid_argument("heat sink: the heat in a cell is out of range");
     detail::for_each_face(g, [&](auto a, auto b, int) {
-        const std::size_t r = g(a[0], a[1], a[2]), s = g(b[0], b[1], b[2]);
-        const double t = 2 * k[r] * k[s] / (k[r] + k[s]);
-        p.A.add(r, r, t); p.A.add(s, s, t); p.A.add(r, s, -t); p.A.add(s, r, -t);
+        const std::size_t r = g(a[0], a[1], a[2]), o = g(b[0], b[1], b[2]);
+        // 2 lo hi / (lo + hi), each scaled by its own power of two, which is exact:
+        // the product would leave the range of double for extreme conductivities.
+        const double lo = std::min(k[r], k[o]), hi = std::max(k[r], k[o]);
+        const int el = std::ilogb(lo), eh = std::ilogb(hi);
+        const double t = std::scalbn(2 * std::scalbn(lo, -el) * std::scalbn(hi, -eh) / (std::scalbn(lo, -eh) + std::scalbn(hi, -eh)), el);
+        p.A.add(r, r, t); p.A.add(o, o, t); p.A.add(r, o, -t); p.A.add(o, r, -t);
     });
     for (std::size_t i = 0; i < m; ++i) p.A.add(g(i, m - 1, 0), g(i, m - 1, 0), 2 * k[g(i, m - 1, 0)]);
+    for (std::size_t i = 0; i < p.n(); ++i)   // every off-diagonal is at most the diagonal
+        if (!std::isfinite(p.A.row(i).at(i))) throw std::invalid_argument("heat sink: the matrix is out of range");
     p.grid = {m, m, 1};
     return p;
 }

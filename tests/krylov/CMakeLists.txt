@@ -33,3 +33,7 @@ mpiterative_add_test(test_accumulation_matrix_krylov)
 if(NOT MSVC)
 	target_compile_options(test_accumulation_matrix_krylov PRIVATE -ffp-contract=off)
 endif()
+
+# The heat sink application (epic #54): physics, the solvers CG replaced, the
+# iterate observer, and separate accumulators for A x and the dot products.
+mpiterative_add_test(test_heat_sink_2d)
