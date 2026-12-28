@@ -8,6 +8,7 @@
 
 #include <chrono>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -80,8 +81,13 @@ solve_outcome solve_spd(const application_problem& p, const spd_options& o, Obse
     vector b(n), x(n, T(0));
     for (std::size_t i = 0; i < n; ++i) b(i) = T(p.b[i]);
     const double b_norm = static_cast<double>(mtl::two_norm(b));
-    for (std::size_t i = 0; i < n; ++i)   // rounded to zero or infinity, or a posit's largest value
-        if (p.b[i] != 0 && !(std::abs(static_cast<double>(b(i)) / p.b[i] - 1) < 0.5)) throw std::invalid_argument(p.name + ": the right-hand side is out of the type's range");
+    // Refuse entries that became zero, subnormal, infinite, or a posit's largest value.
+    const double least = static_cast<double>(std::numeric_limits<T>::min());
+    for (std::size_t i = 0; i < n; ++i) {
+        const double v = static_cast<double>(b(i));
+        if (p.b[i] != 0 && !(std::abs(v) >= least && std::abs(v / p.b[i] - 1) < 0.5))
+            throw std::invalid_argument(p.name + ": the right-hand side is out of the type's range");
+    }
 
     using clock = std::chrono::steady_clock;
     clock::time_point start, stop;

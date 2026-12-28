@@ -90,6 +90,7 @@ void physics() {
     check(refused([] { heat_sink_2d(8, {.power = 1e-300, .width = 1e-150}); }), "a right-hand side that underflows is refused");
     check(refused([] { solve_spd<float>(heat_sink_2d(8, {.power = 1e-60}), {}); }), "and one that underflows in the solver's type");
     check(refused([] { solve_spd<float>(heat_sink_2d(8, {.power = 1e100}), {}); }), "or overflows in it");
+    check(refused([] { solve_spd<float>(heat_sink_2d(8, {.power = 0x1p-124}), {}); }), "or is subnormal in it");
     for (const double w : {1e200, 1e-200}) check(refused([&] { heat_sink_2d(8, {.width = w}); }), "an area out of range is refused");
     check(refused([] { heat_sink_2d(8, {.fins = 0}); }), "no fins are refused");
 }
