@@ -21,6 +21,18 @@ CG on $(P^TP+\lambda I)x=P^Td$, 170 iterations to 1e-8 at $12^3$. In practice on
 
 Iteration 1 is a blur: the plain back-projection. The bright shell and both inclusions are there by iteration 14, and their edges sharpen after that. Later iterations change little that the eye can see, while the residual falls by orders of magnitude.
 
+## Convergence
+
+![Error and residual against iteration for five number types](../img/applications/tomography_3d_convergence.png)
+
+- **Precision costs iterations from the start.** The lines part at iteration 100, far above any floor: to 1e-8 it takes 170 iterations in double, 198
+  in `posit<48,2>`, 208 in `posit<40,2>` and 243 in `posit<32,2>`. CG loses the orthogonality of its directions and has to repeat work. (With a tolerance `posit<32,2>`
+  took 315: it restarted on the way.)
+- **A small residual, a much larger error.** Squaring the condition number shows: at a residual near 1e-8 the error of `posit<32,2>` is 1e-5.
+- **The picture is finished early.** Two percent of error, all that noisy data are worth, takes 52 iterations in double and 60 in `float`.
+
+The runs have no tolerance and 2.5 times double's iterations, as in the "lowest residual" columns below.
+
 ## Where the numerics get hard
 
 - **The condition number is squared**: $\kappa(P^TP)=\kappa(P)^2$. LSQR and LSMR avoid part of the damage; MTL5 does not have them yet.
@@ -118,6 +130,8 @@ cmake --build build -j --target application_probe mixed_precision_probe
 export MTL5_NUM_THREADS=1
 ./build/benchmarks/krylov/application_probe tomography_3d "posit<48,2>"
 ./build/benchmarks/krylov/mixed_precision_probe refine tomography_3d
+cmake --build build -j --target application_convergence
+scripts/plot_convergence.py build/ docs/img/applications/ tomography_3d
 ```
 
 ## Questions to explore

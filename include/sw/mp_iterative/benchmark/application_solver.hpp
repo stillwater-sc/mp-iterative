@@ -35,6 +35,7 @@
 #include <mtl/operation/trans.hpp>
 
 #include <sw/mp_iterative/benchmark/application_problems.hpp>
+#include <sw/mp_iterative/observing_iteration.hpp>
 
 namespace sw::mp_iterative::benchmark {
 
@@ -174,11 +175,15 @@ inline double relative(double value, double scale) { return scale > 0 ? value / 
 /// Solve A x = rhs with an explicit method, parameter and preconditioner, the
 /// latter in PrecondT. The normal equations are only solved without one: p.A is
 /// the projector there, not the matrix a preconditioner would approximate.
-template <typename T, typename Accumulator = void, typename PrecondT = T>
+///
+/// observe(k, x, r), when given, is called once per iteration with the solver's
+/// x and the relative residual norm it goes by. See observing_iteration.hpp for
+/// the solvers and right-hand sides for which x is iterate k at that moment.
+template <typename T, typename Accumulator = void, typename PrecondT = T, typename Observer = std::nullptr_t>
 solve_outcome solve_application(const application_problem& p, krylov_method method, int param, precond pc,
-                                double rtol, int max_iterations, const std::vector<double>& rhs) {
+                                double rtol, int max_iterations, const std::vector<double>& rhs, Observer observe = nullptr) {
     if constexpr (!std::is_same_v<T, PrecondT>)   // no preconditioner: nothing to round to PrecondT
-        if (pc == precond::none) return solve_application<T, Accumulator, T>(p, method, param, pc, rtol, max_iterations, rhs);
+        if (pc == precond::none) return solve_application<T, Accumulator, T>(p, method, param, pc, rtol, max_iterations, rhs, observe);
     using vector = mtl::vec::dense_vector<T>;
     if (p.normal_equations && pc != precond::none)
         throw std::invalid_argument(p.name + ": the normal equations take no preconditioner");
@@ -194,7 +199,17 @@ solve_outcome solve_application(const application_problem& p, krylov_method meth
     }();
     vector b(n), x(n, T(0));
     for (std::size_t i = 0; i < n; ++i) b(i) = T(rhs[i]);
-    mtl::itl::basic_iteration<T> iter(b, max_iterations, T(rtol));
+    auto iter = [&] {
+        const mtl::itl::basic_iteration<T> control(b, max_iterations, T(rtol));
+        if constexpr (std::is_same_v<Observer, std::nullptr_t>) {
+            return control;
+        } else {
+            const double b_norm = static_cast<double>(mtl::two_norm(b));
+            return observing_iteration(control, [&x, observe, b_norm](int k, T r) mutable {
+                observe(k, static_cast<const vector&>(x), relative(static_cast<double>(r), b_norm));
+            });
+        }
+    }();
 
     const auto run = [&](const auto& op) {
         using mtl::itl::idrs_options;

@@ -231,7 +231,7 @@ $app --study solvers                                            # also: order, c
 $app --study accumulators --type "posit<40,2>"                  # one type; all of them take minutes
 $app --study cost --grid 96 --type "posit<48,2>"                # estimated and measured time
 $app --help
-scripts/plot_convergence.py $app docs/img/applications/          # the two convergence graphs
+scripts/plot_convergence.py build/ docs/img/applications/ heat_sink_2d    # the two convergence graphs
 ```
 
 The probes compare more types:

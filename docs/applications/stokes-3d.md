@@ -21,6 +21,18 @@ MINRES minimizes the residual with a three-term recurrence. The preconditioner m
 
 Pressure rises where the lid drives fluid into a corner (blue) and falls where it pulls away (red). MINRES has none of it at iteration 1, finds the edges at 9, and grows both into the interior by 69.
 
+## Convergence
+
+![Error and residual against iteration for five number types](../img/applications/stokes_3d_convergence.png)
+
+- **The model case.** All types follow double to within an iteration or two, then level off, `posit<32,2>` 17 times below `float`.
+- **MINRES never computes $b-Ax$ on the way.** Its own estimate (dashed) goes on to 2e-10 in both 32-bit types, where the truth is 6e-8 and
+  1e-6. The estimate is in the norm of the preconditioner, so it also differs a little from the start.
+- **The residual falls almost smoothly.** MINRES never lets it rise in the norm of the preconditioner; in the 2-norm drawn here it goes up by
+  a few percent at times.
+
+The runs have no tolerance and 2.5 times double's iterations, as in the "lowest residual" columns below.
+
 ## Where the numerics get hard
 
 - **Indefiniteness.** Eigenvalues lie on both sides of zero, and convergence depends on both intervals.
@@ -119,6 +131,8 @@ cmake --build build -j --target application_probe mixed_precision_probe
 export MTL5_NUM_THREADS=1
 ./build/benchmarks/krylov/application_probe stokes_3d "posit<48,2>"
 ./build/benchmarks/krylov/mixed_precision_probe refine stokes_3d
+cmake --build build -j --target application_convergence
+scripts/plot_convergence.py build/ docs/img/applications/ stokes_3d
 ```
 
 ## Questions to explore

@@ -14,3 +14,8 @@ target_compile_definitions(test_matrix_source PRIVATE
 # and the ten application problems (docs/applications/).
 mpiterative_add_test(test_cost_model)
 mpiterative_add_test(test_application_problems)
+
+# The convergence histories behind the graphs in docs/applications/.
+find_package(Threads REQUIRED)
+mpiterative_add_test(test_convergence_history)
+target_link_libraries(test_convergence_history PRIVATE Threads::Threads)

@@ -22,6 +22,17 @@ One MINRES solve takes 67 iterations at $18^3$ with $\sigma=-0.13$ Hartree. That
 
 For ten iterations there is nothing. Then the two lobes of the 2p orbital appear together, at iteration 14, and agree with the solution of this linear system to 4 digits by iteration 35 while the residual is still 2e-3. The error runs ahead of the residual because the solution is dominated by one eigenvector.
 
+## Convergence
+
+![Error and residual against iteration for five number types](../img/applications/quantum_orbital_3d_convergence.png)
+
+- **The error runs ahead.** For ten iterations nothing happens; then the error overtakes the residual, and from iteration 35 on it is 30 to 85 times
+  smaller in double. A nearly singular matrix, which should be bad news, puts most of the solution into the one direction we want.
+- **So low precision looks better than its residual.** `posit<32,2>` levels off at a residual of 2e-5 with an error of 2e-7.
+- **The error comes down in two steps**, the second long after the residual has stopped: MINRES goes on improving the solution along that direction.
+
+The runs have no tolerance and 2.5 times double's iterations, as in the "lowest residual" columns below.
+
 ## Where the numerics get hard
 
 - **Near-singularity by design.** The closer the shift, the faster the outer iteration and the harder the inner solve.
@@ -120,6 +131,8 @@ cmake --build build -j --target application_probe mixed_precision_probe
 export MTL5_NUM_THREADS=1
 ./build/benchmarks/krylov/application_probe quantum_orbital_3d "posit<48,2>"
 ./build/benchmarks/krylov/mixed_precision_probe refine quantum_orbital_3d
+cmake --build build -j --target application_convergence
+scripts/plot_convergence.py build/ docs/img/applications/ quantum_orbital_3d
 ```
 
 ## Questions to explore

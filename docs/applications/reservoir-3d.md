@@ -21,6 +21,19 @@ CG with an incomplete Cholesky preconditioner, IC(0): the Cholesky factor kept o
 
 The isobars first grow around the injector above the shale. The region below the barrier stays wrong until about iteration 69, when CG finds the small eigenvalue belonging to the hole in the shale. That is a plateau made visible.
 
+## Convergence
+
+![Error and residual against iteration for five number types](../img/applications/reservoir_3d_convergence.png)
+
+- **The residual is quick to flatter.** After 3 iterations it is below 1e-2, and the error is still 92%. At iteration 35 the residual is
+  1.5e-3 and the error 41%: that is the region below the shale. Look at the left graph, not the right.
+- **The gap stays.** At its floor `float` has a residual of 2e-6 and an error of 1e-4; `posit<32,2>` does only twice as well in the error,
+  though its residual is 13 times lower.
+- **From 32 bits up, precision costs no iterations here**, IC(0) included: these five types fall together until each reaches its floor.
+  In 16 bits IC(0) does cost iterations, as shown under the mixed-precision opportunities below.
+
+The runs have no tolerance and 2.5 times double's iterations, as in the "lowest residual" columns below.
+
 ## Where the numerics get hard
 
 - **The residual lies.** Unpreconditioned CG reports a relative residual of 1.9e-6 with a forward error of 0.23: the poorly connected region below the shale is simply wrong, and hardly shows in $\|b-Ax\|$.
@@ -118,6 +131,8 @@ cmake --build build -j --target application_probe mixed_precision_probe
 export MTL5_NUM_THREADS=1
 ./build/benchmarks/krylov/application_probe reservoir_3d "posit<48,2>"
 ./build/benchmarks/krylov/mixed_precision_probe refine reservoir_3d
+cmake --build build -j --target application_convergence
+scripts/plot_convergence.py build/ docs/img/applications/ reservoir_3d
 ```
 
 ## Questions to explore

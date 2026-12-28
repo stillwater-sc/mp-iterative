@@ -22,6 +22,18 @@ CG works on a singular system as long as $b$ stays orthogonal to the null space,
 
 Pressure builds above the plume's head (blue) and drops below it (red). The two lobes start as spots at the source at iteration 1 and reach the walls by iteration 35.
 
+## Convergence
+
+![Error and residual against iteration for five number types](../img/applications/pressure_projection_3d_convergence.png)
+
+- **More iterations make it worse.** This matrix is singular. Every type reaches its best answer and then loses it: double from an error of
+  5e-16 at iteration 125 to 5e-9 later on, `posit<48,2>` from 3e-13 to 8e-8, `float` from 2e-7 to 5e-4.
+- **The lower the precision, the earlier the loss starts**: after about 110 iterations in `float`, 140 in double.
+- **It is not a floor, so no better type removes it.** Stop at the tolerance, which double meets at iteration 79, or take the mean out of the residual
+  now and then, the usual remedy, which the prototype does not try.
+
+The runs have no tolerance and 2.5 times double's iterations, as in the "lowest residual" columns below.
+
 ## Where the numerics get hard
 
 - **Drift along the null space.** In exact arithmetic the constant component of the iterate never changes. Rounding feeds it in every iteration, and nothing in CG takes it out.
@@ -119,6 +131,8 @@ cmake --build build -j --target application_probe mixed_precision_probe
 export MTL5_NUM_THREADS=1
 ./build/benchmarks/krylov/application_probe pressure_projection_3d "posit<48,2>"
 ./build/benchmarks/krylov/mixed_precision_probe refine pressure_projection_3d
+cmake --build build -j --target application_convergence
+scripts/plot_convergence.py build/ docs/img/applications/ pressure_projection_3d
 ```
 
 ## Questions to explore
