@@ -20,6 +20,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
+#include <filesystem>
 #include <fstream>
 #include <memory>
 #include <optional>
@@ -414,9 +415,11 @@ int main(int argc, char* argv[]) try {
         for (const double v : field) iterates << ',' << v;
         iterates << '\n';
     };
-    if (!cl.text("--trace").empty() && cl.text("--trace") == cl.text("--iterates"))
-        throw std::invalid_argument("--trace and --iterates need a file each");
     open(trace, "--trace");
+    // The first file exists by now, so this also sees the same file by another name.
+    if (trace.is_open() && std::filesystem::exists(cl.text("--iterates"))
+        && std::filesystem::equivalent(cl.text("--trace"), cl.text("--iterates")))
+        throw std::invalid_argument("--trace and --iterates need a file each");
     open(iterates, "--iterates");
     if (iterates.is_open()) {
         iterates.precision(17);
