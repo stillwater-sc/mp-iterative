@@ -44,7 +44,7 @@ the quire separates from naive and FMA.
     Jacobi, Gauss-Seidel and SOR, with demos that tabulate the residual per number type and accumulator strategy.
   </Card>
   <Card title="Krylov Methods" icon="puzzle">
-    CG, BiCGSTAB, GMRES and more, tested with quire accumulation.
+    CG, BiCGSTAB, GMRES and more, on [ten applications](/mp-iterative/applications/overview/) from heat flow to quantum orbitals, across number types.
   </Card>
   <Card title="Benchmarking Harness" icon="bars">
     Forward and backward error, convergence rate against the analytic spectral radius, and the stagnation floor.
@@ -64,7 +64,7 @@ subspace methods, and multigrid. Three parallel trees serve different purposes:
 | Directory | What it provides |
 |-----------|------------------|
 | **applications/** | `jacobi_precision`, `gauss_seidel_precision`, `sor_precision`, `cg_precision`: residual per number type x accumulator strategy |
-| **benchmarks/** | `benchmark_jacobi`, `benchmark_gauss_seidel`, `benchmark_sor`: CSV sweeps |
+| **benchmarks/** | `benchmark_jacobi`, `benchmark_gauss_seidel`, `benchmark_sor`: CSV sweeps; `application_probe`, `mixed_precision_probe`, `calibrate_arithmetic`, `estimate_runtime`: the Krylov applications |
 | **include/sw/mp_iterative/** | accumulator-strategy capability gating, and the benchmarking harness (problems, matrix source, reference solve, metrics, runner) |
 | **tests/** | stationary and Krylov solvers with quire accumulation, and the harness unit tests |
 | **scripts/** | `fetch_matrices.sh`: SPD matrices from SuiteSparse into `data/` (not committed) |

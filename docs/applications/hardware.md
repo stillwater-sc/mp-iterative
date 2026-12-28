@@ -1,0 +1,82 @@
+# Hardware opportunities
+
+What custom arithmetic would pay for itself in a Krylov solver? This page collects what the
+[ten applications](overview.md) suggest, and separates what was measured from what still has to be.
+
+## Four places for precision
+
+A preconditioned Krylov method uses numbers in four roles, and they need not share a format:
+
+| role | share of the work | what it needs | lowest that worked |
+|---|---|---|---|
+| preconditioner | up to half the products | a rough answer | `posit<12,2>` (3 of 3 problems) |
+| inner solve in a refinement loop | nearly everything | contraction by 100 per outer step | `posit<20,2>` (5 of 10), `posit<24,2>` (9 of 10) |
+| matrix and vectors of the outer solver | the rest | the tolerance the user wants | `posit<48,2>` (10 of 10 at 1e-8) |
+| accumulation of dots and rows | none of its own | no error growth with length | exact, where rows are long |
+
+## Data moved
+
+Most of the time and energy of a sparse solver goes into moving data. Width saves only if it does not cost
+iterations, so the number to look at is iterations × bits, relative to double:
+
+| problem | `posit<40,2>` | `cfloat<48,11>` | `posit<48,2>` | `posit<56,2>` |
+|---|---|---|---|---|
+| [2D heat sink conduction](heat-sink-2d.md) | not reached | 0.75 | 0.75 | 0.88 |
+| [2D convection-diffusion (double glazing)](double-glazing-2d.md) | 0.62 | 0.75 | 0.75 | 0.88 |
+| [3D reservoir (Darcy) flow](reservoir-3d.md) | 0.63 | 0.76 | 0.76 | 0.88 |
+| [3D linear elasticity](elasticity-3d.md) | not reached | not reached | 0.76 | 0.88 |
+| [3D incompressible-flow pressure projection](pressure-projection-3d.md) | 0.62 | 0.75 | 0.75 | 0.88 |
+| [3D Stokes flow](stokes-3d.md) | 0.63 | 0.75 | 0.75 | 0.88 |
+| [3D Helmholtz wave scattering](helmholtz-3d.md) | 1.18 | 1.27 | 1.03 | 1.01 |
+| [3D semiconductor drift-diffusion](semiconductor-3d.md) | not reached | 0.75 | 0.75 | 0.88 |
+| [3D quantum orbital by shift and invert](quantum-orbital-3d.md) | not reached | not reached | 0.75 | 0.88 |
+| [3D tomographic reconstruction](tomography-3d.md) | 0.76 | 0.86 | 0.87 | 0.93 |
+
+Below 1 is a saving in value traffic to a residual of 1e-8. Column indices are extra: with 32-bit
+indices beside 64-bit values, going to 48-bit values saves 17% of matrix traffic rather than 25%.
+Helmholtz is the warning. There precision buys iterations, and 48 bits save nothing.
+
+## Is a 48-bit posit unit cheaper than a 64-bit float unit?
+
+Probably, but nothing in this repository proves it. A first-order argument: a multiplier's area
+grows roughly with the square of the significand.
+
+| format | significand bits, at most | multiplier array, relative |
+|---|---|---|
+| double | 53 | 1.00 |
+| `posit<56,2>` | 52 | 0.96 |
+| `posit<48,2>` | 44 | 0.69 |
+| `cfloat<48,11>` | 37 | 0.49 |
+| `posit<40,2>` | 36 | 0.46 |
+| `cfloat<40,8>` | 32 | 0.36 |
+| `posit<24,2>` | 20 | 0.14 |
+| `posit<20,2>` | 16 | 0.09 |
+| `posit<12,2>` | 8 | 0.02 |
+
+This leaves out the posit's variable-length decoder and encoder, the adder, and rounding. Those costs count
+against posits, and only synthesis can settle the total. Note also that at equal width the
+IEEE-style unit is the smaller one. The posit's advantage is accuracy per bit *moved*: on eight of
+the ten problems `posit<48,2>` reached a residual 20 to 120 times below `cfloat<48,11>`.
+
+## Units worth a study
+
+1. **A 12- to 16-bit triangular-solve engine** for IC(0) and ILU(0): the
+   [reservoir](reservoir-3d.md), [recirculating flow](double-glazing-2d.md) and
+   [semiconductor](semiconductor-3d.md). Compare with IEEE half, which did as well as `posit<16,2>`
+   on two and better on the reservoir.
+2. **A 20- to 24-bit posit Krylov core** inside a 64-bit residual loop. `posit<24,2>` served nine of
+   ten problems at a third of double's width, for 0.99 to 3.6 times the iterations.
+3. **An exact dot-product unit for 81-term rows**, for [elasticity](elasticity-3d.md). Its emulated
+   cost says nothing about its hardware cost: a quire is a wide fixed-point adder.
+4. **A 48-bit posit vector unit** as a drop-in for double at engineering tolerances.
+5. **A 16- to 20-bit matrix-free stencil engine** for the
+   [pressure projection](pressure-projection-3d.md), the smallest of all and the one run most often.
+
+## Still to be measured
+
+- Synthesis: area, delay and energy of posit and IEEE-style units at 12, 20, 24, 40 and 48 bits.
+- `es` other than 2. A larger exponent field trades precision for range, which the reservoir and
+  the semiconductor may prefer.
+- Scaling. Equilibrating a matrix moves its entries to where posits are most precise. It gained four digits
+  on the semiconductor and was not tried on the others.
+- Size. All of this is at a few thousand unknowns.

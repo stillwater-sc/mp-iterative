@@ -51,6 +51,21 @@ const FILE_MAP = {
   // ── Stationary Methods ──────────────────────────────────────────
   'benchmarks-stationary.md':        'stationary/characterization.md',
 
+  // ── Krylov Applications ─────────────────────────────────────────
+  'applications/overview.md':               'applications/overview.md',
+  'applications/heat-sink-2d.md':           'applications/heat-sink-2d.md',
+  'applications/double-glazing-2d.md':      'applications/double-glazing-2d.md',
+  'applications/reservoir-3d.md':           'applications/reservoir-3d.md',
+  'applications/elasticity-3d.md':          'applications/elasticity-3d.md',
+  'applications/pressure-projection-3d.md': 'applications/pressure-projection-3d.md',
+  'applications/stokes-3d.md':              'applications/stokes-3d.md',
+  'applications/helmholtz-3d.md':           'applications/helmholtz-3d.md',
+  'applications/semiconductor-3d.md':       'applications/semiconductor-3d.md',
+  'applications/quantum-orbital-3d.md':     'applications/quantum-orbital-3d.md',
+  'applications/tomography-3d.md':          'applications/tomography-3d.md',
+  'applications/hardware.md':               'applications/hardware.md',
+  'applications/cost-model.md':             'applications/cost-model.md',
+
   // ── Roadmap ─────────────────────────────────────────────────────
   'roadmap.md':                      'roadmap/milestones.md',
 };

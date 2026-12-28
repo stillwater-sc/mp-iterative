@@ -1,0 +1,100 @@
+# 3D elasticity: a loaded, porous cantilever
+
+![How the solution takes shape](../img/applications/elasticity_3d.png)
+
+**Solvers:** CG with Jacobi, block-Jacobi and SSOR. **Status:** working prototype; the full application is tracked in
+[#57](https://github.com/stillwater-sc/mp-iterative/issues/57).
+
+## What
+
+A beam is clamped at one end and pulled down at the other. Spherical pores of a material 1000 times softer run through it, as in printed lattices or bone. Trilinear finite elements give three displacements per node and up to 81 entries per row.
+
+## Why a Krylov method
+
+Three unknowns per node and 81 entries per row make direct factors enormous, and topology optimization solves this system hundreds of times with changing material. CG with a cheap preconditioner is the workhorse.
+
+## How
+
+CG with the diagonal preconditioner: 109 iterations. CGS and TFQMR never converge on it, though the matrix is SPD: a useful warning that more general does not mean more robust.
+
+## How the solution evolves
+
+The load is applied at the tip and the clamp is at the root. CG has to carry the information along the whole beam before it can bend: at iteration 7 almost nothing has moved, at 22 the tip starts, at 55 the shape is right to 0.2%. The residual meanwhile is still 0.9. For this problem the residual norm is a poor stopping test.
+
+## Where the numerics get hard
+
+- **Long row sums.** 81 products per row, many of which cancel. Accumulation error is a first-order effect, so this is the quire's best case among the ten.
+- **Bending is a small difference.** Tip deflection scales with $(L/h)^3$: large nodal forces nearly cancel to leave a small load.
+- **Locking.** As Poisson's ratio approaches 0.5 the volumetric stiffness grows without bound, and $\kappa$ with it.
+- **Soft inclusions** add material contrast.
+
+## What each number type achieves
+
+2,646 unknowns, 168,948 matrix entries, `cg`. The residual is
+$\|b-Ax\|/\|b\|$ for the system in double, evaluated in extended precision. "Not reached"
+means not within three times double's iterations. The lowest residual is the better of that
+run and one of 2.5 times double's iterations.
+
+| type | iterations to 1e-8 | residual there | lowest residual, naive | lowest residual, quire |
+|---|---|---|---|---|
+| `float` | not reached | 8.1e-04 | 7.6e-04 | 2.4e-04 |
+| `posit<32,2>` | not reached | 1.4e-04 | 1.4e-04 | 1.3e-05 |
+| `cfloat<40,8>` | not reached | 1.5e-06 | 1.5e-06 | 3.7e-07 |
+| `posit<40,2>` | not reached | 3.4e-07 | 3.4e-07 | 4.0e-08 |
+| `cfloat<48,11>` | not reached | 9.6e-08 | 9.6e-08 | 1.5e-08 |
+| `posit<48,2>` | 110 | 8.1e-09 | 2.2e-09 | 1.7e-09 |
+| `posit<56,2>` | 109 | 8.9e-09 | 7.7e-12 | 7.2e-12 |
+| `double` | 109 | 7.7e-09 | 1.8e-12 | 1.8e-12 |
+
+## Mixed-precision opportunities
+
+- `posit<48,2>` finishes in 110 iterations against double's 109. `cfloat<48,11>`, equally wide, does not reach the tolerance within three times as many: it stalls at 9.6e-8.
+- With a quire the residual floor falls 11 times for `posit<32,2>`, 9 times for `posit<40,2>`, and 7 times for `cfloat<48,11>`.
+- `posit<24,2>` inside double refinement converges in 395 inner iterations; 20 bits do not.
+
+Iterations when only a part of the solve is in low precision, against 109 for double
+throughout. "Fails" means not within five times that.
+
+| type | whole solve, refined in double |
+|---|---|
+| `posit<8,2>` | fails |
+| `posit<12,2>` | fails |
+| `posit<16,2>` | fails |
+| `cfloat<16,5>` | fails |
+| `posit<20,2>` | fails |
+| `posit<24,2>` | 395 |
+| `posit<32,2>` | 256 |
+| `float` | 273 |
+
+**Hardware candidate:** An 81-term exact dot-product unit, the strongest case for a hardware quire here. See [hardware opportunities](hardware.md).
+
+## What a run costs
+
+Predicted for one core of an i7-12700K at Universal's emulation speed, with double's iteration
+counts and 25% added for the model's known bias. See [the cost model](cost-model.md).
+
+| unknowns | iterations | operations | `posit<32,2>` | `posit<48,2>` | `posit<48,2>` + quire |
+|---|---|---|---|---|---|
+| 2,646 | 109 | 40.6 M | 3 s | 3 s | 11 s |
+| 18,252 | 215 | 612.6 M | 38 s | 38 s | 3 min |
+| 135,000 | 426 | 9.5 G | 10 min | 10 min | 42 min |
+
+## Try it
+
+```bash
+cmake -B build -DCMAKE_BUILD_TYPE=Release -DMPITERATIVE_BUILD_BENCHMARKS=ON
+cmake --build build -j --target application_probe mixed_precision_probe
+export MTL5_NUM_THREADS=1
+./build/benchmarks/krylov/application_probe elasticity_3d "posit<48,2>"
+./build/benchmarks/krylov/mixed_precision_probe refine elasticity_3d
+```
+
+## Questions to explore
+
+- **Patch test**: assembly.
+- **Slender beam against beam theory**: discretization.
+- **Poisson's ratio 0.3 to 0.4999**: locking.
+- **Naive, FMA and quire at each width**: accumulation error.
+- **`posit<48,2>` against `cfloat<48,11>`**: fraction bits at equal width.
+
+Next: [3D pressure projection: a rising plume, thousands of solves](pressure-projection-3d.md)

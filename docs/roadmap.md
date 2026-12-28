@@ -56,3 +56,11 @@
   #13's single-accumulator per-solver coverage. Per-iteration residual
   trajectories on model and SuiteSparse operators; recreates the Universal
   `mixedprecision/tensor/cg` study.
+
+## Milestone 3: Krylov applications
+
+Ten applications, two in 2D and eight in 3D, each with an epic (#54 to #63) and a page under
+[applications](applications/overview.md). The operators, a precision sweep, a compute-cost model and
+figures of the iterates exist as prototypes; the epics track the full applications. Needed from MTL5
+along the way: an iterate observer, flexible GMRES, LSQR or LSMR, null-space projection and deflation,
+and 3D grid transfer.

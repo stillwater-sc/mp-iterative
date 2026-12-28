@@ -1,0 +1,100 @@
+# 3D reservoir: pressure in layered, channelled rock
+
+![How the solution takes shape](../img/applications/reservoir_3d.png)
+
+**Solvers:** CG with IC(0); BiCGSTAB as a cross-check. **Status:** working prototype; the full application is tracked in
+[#56](https://github.com/stillwater-sc/mp-iterative/issues/56).
+
+## What
+
+Water is injected into one well and pushes oil toward four producers. The pressure obeys Darcy's law, $-\nabla\cdot(K\nabla p)=q$, with a permeability $K$ that varies by some ten orders of magnitude: sand channels, tight layers, and a shale barrier with one hole in it.
+
+## Why a Krylov method
+
+This is where direct solvers give out. On a 3D grid with $n$ cells a sparse Cholesky factor takes $O(n^{4/3})$ memory and $O(n^2)$ work. An industrial model has $10^6$ to $10^8$ cells and needs a new pressure every time step. CG needs five vectors and the matrix.
+
+## How
+
+CG with an incomplete Cholesky preconditioner, IC(0): the Cholesky factor kept only where $A$ already has entries. It takes 134 iterations at $16^3$. Without it, CG has not converged after 3000 iterations, and its small residual hides a 23% error.
+
+## How the solution evolves
+
+The isobars first grow around the injector above the shale. The region below the barrier stays wrong until about iteration 69, when CG finds the small eigenvalue belonging to the hole in the shale. That is a plateau made visible.
+
+## Where the numerics get hard
+
+- **The residual lies.** Unpreconditioned CG reports a relative residual of 1.9e-6 with a forward error of 0.23: the poorly connected region below the shale is simply wrong, and hardly shows in $\|b-Ax\|$.
+- **Coefficients over ten decades**, so the format needs dynamic range as well as precision.
+- **A few tiny eigenvalues**, one per nearly isolated region, cause long plateaus until CG resolves them.
+- **The incomplete factorization can break down** when rounding makes a pivot zero or negative: in `posit<8,2>` it does.
+
+## What each number type achieves
+
+4,096 unknowns, 27,136 matrix entries, `cg`. The residual is
+$\|b-Ax\|/\|b\|$ for the system in double, evaluated in extended precision. "Not reached"
+means not within three times double's iterations. The lowest residual is the better of that
+run and one of 2.5 times double's iterations.
+
+| type | iterations to 1e-8 | residual there | lowest residual, naive | lowest residual, quire |
+|---|---|---|---|---|
+| `float` | not reached | 1.7e-06 | 1.7e-06 | 3.6e-07 |
+| `posit<32,2>` | not reached | 1.7e-07 | 1.7e-07 | 9.9e-08 |
+| `cfloat<40,8>` | 138 | 5.7e-09 | 5.7e-09 | 6.9e-09 |
+| `posit<40,2>` | 136 | 6.5e-09 | 6.7e-10 | 6.4e-10 |
+| `cfloat<48,11>` | 136 | 8.7e-09 | 3.0e-10 | 2.8e-10 |
+| `posit<48,2>` | 135 | 9.9e-09 | 3.1e-12 | 3.3e-12 |
+| `posit<56,2>` | 134 | 8.0e-09 | 1.0e-14 | 1.1e-14 |
+| `double` | 134 | 8.1e-09 | 2.0e-15 | 6.5e-16 |
+
+## Mixed-precision opportunities
+
+- IC(0) in 16-bit IEEE costs 164 iterations against 134; `posit<16,2>` costs 189, `posit<20,2>` 149 and `posit<12,2>` 217. IEEE half wins at 16 bits here.
+- `posit<48,2>` matches double at the tolerance, 135 iterations against 134, and so does `cfloat<48,11>`.
+- Scaling the matrix symmetrically by its diagonal should bring entries to where posits are most precise. That has to be measured.
+
+Iterations when only a part of the solve is in low precision, against 134 for double
+throughout. "Fails" means not within five times that.
+
+| type | preconditioner only | whole solve, refined in double |
+|---|---|---|
+| `posit<8,2>` | fails | fails |
+| `posit<12,2>` | 217 | fails |
+| `posit<16,2>` | 189 | fails |
+| `cfloat<16,5>` | 164 | fails |
+| `posit<20,2>` | 149 | fails |
+| `posit<24,2>` | 138 | 270 |
+| `posit<32,2>` | 137 | 225 |
+| `float` | 138 | 227 |
+
+**Hardware candidate:** A 16- to 20-bit IC(0) engine, which holds half of the matrix traffic, under a 48-bit outer CG. See [hardware opportunities](hardware.md).
+
+## What a run costs
+
+Predicted for one core of an i7-12700K at Universal's emulation speed, with double's iteration
+counts and 25% added for the model's known bias. See [the cost model](cost-model.md).
+
+| unknowns | iterations | operations | `posit<32,2>` | `posit<48,2>` | `posit<48,2>` + quire |
+|---|---|---|---|---|---|
+| 4,096 | 134 | 22.2 M | 1 s | 2 s | 4 s |
+| 32,768 | 542 | 732.6 M | 48 s | 49 s | 2 min |
+| 262,144 | 680 | 7.4 G | 8 min | 8 min | 20 min |
+
+## Try it
+
+```bash
+cmake -B build -DCMAKE_BUILD_TYPE=Release -DMPITERATIVE_BUILD_BENCHMARKS=ON
+cmake --build build -j --target application_probe mixed_precision_probe
+export MTL5_NUM_THREADS=1
+./build/benchmarks/krylov/application_probe reservoir_3d "posit<48,2>"
+./build/benchmarks/krylov/mixed_precision_probe refine reservoir_3d
+```
+
+## Questions to explore
+
+- **Homogeneous rock**: baseline.
+- **Contrast 1e2 to 1e12**: dynamic range.
+- **Shale with and without the hole**: isolated small eigenvalue.
+- **IC(0) in 8 to 32 bits**: preconditioner precision.
+- **SPE10 model 2 (public benchmark), a layer block**: real geology.
+
+Next: [3D elasticity: a loaded, porous cantilever](elasticity-3d.md)

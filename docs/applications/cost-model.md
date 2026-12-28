@@ -1,0 +1,88 @@
+# How long will an emulated run take?
+
+Universal computes in software. Here a posit addition or multiplication takes 40 to 70 ns, about
+20 million operations per second, against billions in hardware. Exact accumulation runs at 2 to 5
+million products per second. A solve that takes a second in double can take an hour, so estimate
+first.
+
+## The estimate
+
+$$
+\text{time} \approx \text{iterations} \times \sum_{\text{op}} \text{count per iteration} \times \text{time per op}
+$$
+
+**Count per iteration.** With $n$ unknowns, $z$ stored entries and no preconditioner, one iteration costs:
+
+| solver | products with $A$ | dots | vector additions | multiplications | divisions |
+|---|---|---|---|---|---|
+| CG | 1 | 2 | $4n$ | $4n$ | |
+| MINRES | 1 | 2 | $5n$ | $5n$ | $3n$ |
+| BiCG | 2 | 2 | $6n$ | $6n$ | |
+| CGS | 2 | 2 | $8n$ | $7n$ | |
+| BiCGSTAB | 2 | 4 | $8n$ | $8n$ | |
+| QMR | 2 | 2 | $11n$ | $11n$ | $4n$ |
+| TFQMR | 2 | 2 | $12n$ | $12n$ | |
+| GMRES(m) | $1+1/m$ | $(m+1)/2$ | $((m+1)/2+2+4/m)n$ | $((m+1)/2+2+3/m)n$ | $(1+1/m)n$ |
+| BiCGSTAB(ell) | $2\ell$ | $4\ell+\ell(\ell-1)/2$ | $vn$ | $vn$ | |
+| IDR(s) | 1 | $s+1/(s+1)$ | $\frac{2s^2+5s+7}{s+1}n$ | $\frac{2s^2+6s+7}{s+1}n$ | $\frac{n}{s+1}$ |
+
+with $v=\ell(\ell+1)+\ell(\ell-1)/2+5\ell+1$. A product with $A$ is $z$ multiply-adds and a dot is $n$.
+Vector counts include the norms. An IC(0) or ILU(0) apply adds $z+n$ additions, $z-n$ multiplications
+and $2n$ or $n$ divisions; Jacobi adds $n$ multiplications.
+
+These are not estimates. A counting number type runs through MTL5's own solvers, and
+`test_cost_model` fails when the formulas and the solvers disagree by more than 3%.
+
+**With a quire** the products and dots move to the accumulator. The vector updates do not, and neither
+do the norms: MTL5's solvers always compute those in the working type.
+
+**Time per operation**, in nanoseconds, on one performance core of an i7-12700K with gcc 15 at `-O3`:
+
+| type | add | multiply | divide | quire product | quire round-out |
+|---|---|---|---|---|---|
+| `double` | 0.15 | 0.10 | 0.40 | 581 | 51 |
+| `float` | 0.17 | 0.05 | 0.15 | 240 | 23 |
+| `cfloat<40,8>` | 42 | 19 | 138 | 319 | 98 |
+| `cfloat<48,11>` | 30 | 64 | 154 | 475 | 190 |
+| `posit<24,2>` | 58 | 43 | 70 | 199 | 80 |
+| `posit<32,2>` | 60 | 40 | 84 | 273 | 94 |
+| `posit<40,2>` | 58 | 40 | 98 | 361 | 128 |
+| `posit<48,2>` | 58 | 42 | 122 | 443 | 148 |
+| `posit<56,2>` | 71 | 49 | 172 | 511 | 173 |
+| `posit<64,2>` | 56 | 52 | 200 | 544 | 186 |
+
+The quire product in the `double` and `float` rows is Universal's software quire, not hardware.
+
+## How good is it?
+
+Eight problem and type pairs, timed on pinned cores:
+
+- naive accumulation: the prediction is 13 to 22% **below** the measured time;
+- with a quire: from 18% below to 19% above, except `cfloat<40,8>`, which ran 1.7 times faster
+  than predicted.
+
+So add 25% to a naive estimate, as the tables on the application pages do. The iteration count is
+the larger uncertainty: take it from a double run, then allow for the type. `posit<48,2>` needed at
+most 1.4 times double's count, `posit<40,2>` up to 1.9 times where it converged.
+
+The model does not describe native `float` and `double`, whose speed is set by memory and SIMD. It
+is also serial. MTL5 threads products with $A$, dots and norms, but not vector updates.
+
+## A rule of thumb
+
+For a 3D problem with a 7-point stencil and IC(0), a CG iteration is about 40 operations per unknown,
+or 2.5 µs per unknown in a posit. A $64^3$ grid therefore takes 0.6 s per iteration, and a 680-iteration
+reservoir solve about 8 minutes. With a quire it takes about 20.
+
+## Estimate your own
+
+```bash
+cmake -B build -DCMAKE_BUILD_TYPE=Release -DMPITERATIVE_BUILD_BENCHMARKS=ON
+cmake --build build -j --target calibrate_arithmetic estimate_runtime
+./build/benchmarks/krylov/calibrate_arithmetic > rates.csv     # on an idle machine
+./build/benchmarks/krylov/estimate_runtime rates.csv reservoir_3d 4
+```
+
+The last argument scales the grid. The tool solves the problem in double for the iteration count
+and prints the predicted time for every type. In your own code, call `krylov_iteration_cost` and
+`predict_seconds` from `sw/mp_iterative/benchmark/cost_model.hpp`.

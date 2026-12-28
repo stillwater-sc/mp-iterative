@@ -7,6 +7,17 @@ Format follows [Conventional Commits](https://www.conventionalcommits.org/).
 
 ### Added
 
+#### Krylov applications (epics #54 to #63)
+- Prototypes of ten applications in `benchmark/application_problems.hpp` and
+  `application_solver.hpp`: heat sink, recirculating flow, reservoir, elasticity, pressure
+  projection, Stokes, Helmholtz, semiconductor, quantum orbital and tomography.
+- `benchmark/cost_model.hpp`: operations per iteration of MTL5's ten Krylov solvers, tested against
+  a counting scalar, and the run time they predict for an emulated type.
+- `benchmarks/krylov/`: `application_probe`, `mixed_precision_probe`, `calibrate_arithmetic`,
+  `estimate_runtime` and `application_snapshots`; `scripts/plot_krylov_applications.py` draws the
+  iterates in 3D.
+- `docs/applications/`: a page per application, the hardware opportunities, and the cost model.
+
 #### Composition scaffold and category structure
 - Repo organized by iterative-method category, in order: `stationary/`
   (Jacobi, Gauss-Seidel, SOR), `krylov/` (CG, BiCGSTAB, GMRES, ...),
