@@ -6,6 +6,7 @@
 // norm below rtol ||b||, count one product with A per iteration, and show each
 // iterate to an observer, so their histories compare directly.
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <limits>
@@ -99,12 +100,19 @@ solve_outcome solve_spd(const application_problem& p, const spd_options& o, Obse
     detail::require_range<T>(p);
     const auto A = p.A.matrix<T>();
     vector b(n), x(n, T(0));
-    for (std::size_t i = 0; i < n; ++i) b(i) = T(p.b[i]);
+    // Steepest descent's dots are quadratic in b. Far from 1 it solves for
+    // scale x, as MTL5's cg does by itself; a power of two is exact.
+    double scale = 1;   // of x during the solve
+    if (o.method == spd_method::steepest_descent) {
+        double largest = 0;
+        for (const double v : p.b) largest = std::max(largest, std::abs(v));
+        if (largest > 0 && std::abs(std::ilogb(largest)) > 32) scale = std::scalbn(1.0, -std::ilogb(largest));
+    }
+    for (std::size_t i = 0; i < n; ++i) b(i) = T(p.b[i] * scale);
     const double b_norm = static_cast<double>(mtl::two_norm(b));
 
     using clock = std::chrono::steady_clock;
     clock::time_point start, stop;
-    double scale = 1;   // of x while cg runs
     vector unscaled(n);
     observing_iteration iter(mtl::itl::basic_iteration<T>(b, o.max_iterations, T(o.rtol)), [&](int k, T r) {
         const double believed = relative(static_cast<double>(r), b_norm);
@@ -149,6 +157,8 @@ solve_outcome solve_spd(const application_problem& p, const spd_options& o, Obse
                 ++iter;
             }
             stop = clock::now();
+            if (scale != 1)
+                for (std::size_t i = 0; i < n; ++i) x(i) *= T(1 / scale);
             break;
         }
         case spd_method::cg: {

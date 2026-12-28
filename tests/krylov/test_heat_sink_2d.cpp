@@ -120,6 +120,16 @@ void solvers() {
     const int sd = run(spd_method::steepest_descent), cg = run(spd_method::cg);
     check(cg < sor && sor < gs && gs < jacobi && 10 * cg < sd, "CG beats SOR beats Gauss-Seidel beats Jacobi: " +
           std::to_string(cg) + ' ' + std::to_string(sor) + ' ' + std::to_string(gs) + ' ' + std::to_string(jacobi) + ", steepest descent " + std::to_string(sd));
+    // Quadratic forms of a faint or fierce source are out of float's range.
+    for (const double power : {1e-25, 1e25}) {
+        auto s = heat_sink_params::uniform(1);
+        s.power = power;
+        std::vector<double> last(64);
+        const auto r = solve_spd<float>(heat_sink_2d(8, s), {.method = spd_method::steepest_descent, .rtol = 1e-3}, [&](int, const auto& x, double) {
+            for (std::size_t i = 0; i < 64; ++i) last[i] = x(i);
+        });
+        check(r.error_code == 0 && r.residual < 1.1e-3 && last == r.x, "steepest descent scales a right-hand side far from 1");
+    }
     check(refused([&] { run(spd_method::sor, 2); }), "omega = 2 is refused");
     check(refused([] { spd_method_from("cgs"); }), "an unknown solver is refused");
 }
