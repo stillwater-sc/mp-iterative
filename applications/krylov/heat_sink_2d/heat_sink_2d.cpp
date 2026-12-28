@@ -340,6 +340,7 @@ int main(int argc, char* argv[]) try {
     const std::string only = cl.text("--type"), type = cl.text("--type", "double");
     const std::string matvec = cl.text("--matvec", "naive"), dot = cl.text("--dot", "naive");
     const std::string& study = cl.text("--study");
+    if (!study.empty() && o.method != spd_method::cg) throw std::invalid_argument("the studies choose the solver: leave out --solver");
     if (study == "order") return study_order(), 0;
     if (study == "contrast") return study_contrast(m, o, only), 0;
     if (study == "cost") {
