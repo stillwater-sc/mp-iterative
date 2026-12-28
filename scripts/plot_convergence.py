@@ -1,13 +1,20 @@
 #!/usr/bin/env python3
-"""Draw how the heat sink's error falls, iteration by iteration.
+"""Draw how each Krylov application's error falls, iteration by iteration.
 
-    scripts/plot_convergence.py build/applications/krylov/heat_sink_2d/heat_sink_2d docs/img/applications/
+    scripts/plot_convergence.py build/ docs/img/applications/ [problem ...]
 
-Runs the application with --trace for each line, about half a minute in all, and writes
-heat_sink_2d_solvers.png (CG and the methods it replaced, in double) and
-heat_sink_2d_precision.png (CG in five number types, to the end of their
-precision). Needs numpy and matplotlib.
+Without a problem all ten, about ten minutes on eight cores: IDR(s) and GMRES do not
+show their iterate, so each of their points is a solve of its own. Needs a build with
+MPITERATIVE_BUILD_BENCHMARKS=ON, numpy and matplotlib. Writes, for
+
+    heat_sink_2d   heat_sink_2d_solvers.png (CG and the methods it replaced, in double)
+                   and heat_sink_2d_precision.png, from the application's --trace
+    the others     <problem>_convergence.png, from application_convergence
+
+Except for the first, the graphs show the leading solver in five number types,
+run on to the end of their precision.
 """
+import io
 import os
 import subprocess
 import sys
@@ -43,14 +50,32 @@ TYPES = {
 }
 
 
+# solver, and whether each point is a solve of its own
+SOLVER = {
+    "double_glazing_2d": ("GMRES(30) + ILU(0)", True),
+    "reservoir_3d": ("CG + IC(0)", False),
+    "elasticity_3d": ("CG + Jacobi", False),
+    "pressure_projection_3d": ("CG", False),
+    "stokes_3d": ("MINRES + block diagonal", False),
+    "helmholtz_3d": ("IDR(4)", True),
+    "semiconductor_3d": ("BiCGSTAB + ILU(0)", True),
+    "quantum_orbital_3d": ("MINRES", False),
+    "tomography_3d": ("CG on the normal equations", False),
+}
+
+
+def run(command, path=None):
+    """The CSV that command writes to stdout, or to `path`."""
+    done = subprocess.run(command, capture_output=True, text=True, env={**os.environ, "MTL5_NUM_THREADS": "1"})
+    if done.returncode not in ((0,) if path is None else (0, 3)):   # 3: --trace, stopped above the tolerance
+        raise RuntimeError(done.stderr)
+    return np.genfromtxt(path or io.StringIO(done.stdout), delimiter=",", names=True)
+
+
 def trace(app, arguments):
     with tempfile.TemporaryDirectory() as d:
         path = Path(d) / "trace.csv"
-        run = subprocess.run([app, *arguments, "--trace", path], capture_output=True, text=True,
-                             env={**os.environ, "MTL5_NUM_THREADS": "1"})
-        if run.returncode not in (0, 3):   # 3: stopped above the tolerance
-            sys.exit(run.stderr)
-        return np.genfromtxt(path, delimiter=",", names=True)
+        return run([app, *arguments, "--trace", path], path)
 
 
 def axes(ax, title, xlabel):
@@ -85,38 +110,83 @@ def solvers(runs, target):
     plt.close(fig)
 
 
-def precision(runs, target):
-    fig, (left, right) = plt.subplots(1, 2, figsize=(11, 4.6), sharey=True)
-    axes(left, "Relative error in the temperature", "iteration")
-    axes(right, "Relative residual: true, and (dashed) as CG updates it", "iteration")
+def spread(values, gap):
+    """Heights for labels at `values`, in decades, at least `gap` apart."""
+    order = np.argsort(values)
+    placed = np.array(values, float)
+    for _ in range(100):
+        for low, high in zip(order, order[1:]):
+            overlap = gap - (placed[high] - placed[low])
+            if overlap > 1e-9:
+                placed[low] -= overlap / 2
+                placed[high] += overlap / 2
+    return placed
+
+
+def precision(runs, path, solver, error="forward_error", what="Relative error in the solution"):
+    """Error on the left, residual on the right, for the types in `runs`."""
+    fig, panels = plt.subplots(1, 2, figsize=(11, 4.6), sharey=True)
+    axes(panels[0], what, f"iteration of {solver}")
+    axes(panels[1], "Relative residual: true, and (dashed) the solver's own", f"iteration of {solver}")
+    end = max(t["iteration"][-1] for t in runs.values())
+    lowest = min(np.nanmin(t[c][t[c] > 0]) for t in runs.values() for c in (error, "true_residual"))
+    highest = max(np.nanmax(t[c]) for t in runs.values() for c in (error, "true_residual"))
+    low, high = np.floor(np.log10(lowest)) - 0.5, np.ceil(np.log10(highest)) + 0.5
     for name, (color, _) in TYPES.items():
         t = runs[name]
-        left.plot(t["iteration"], t["forward_error"], color=color, linewidth=2, label=name)
-        right.plot(t["iteration"], t["true_residual"], color=color, linewidth=2)
-        right.plot(t["iteration"], t["solver_residual"], color=color, linewidth=1.1, linestyle=(0, (3, 2)))
-        for ax, column in ((left, "forward_error"), (right, "true_residual")):
-            ax.annotate(name, (800, t[column][-1]), (6, {"float": 4, "posit<32,2>": -4}.get(name, 0)),
-                        textcoords="offset points", va="center", fontsize=9, color=INK)
-    left.legend(frameon=False, fontsize=10, labelcolor=INK, loc="lower left")
-    for ax in (left, right):
-        ax.set_xlim(0, 990)
-        ax.set_xticks(range(0, 801, 200))
-    left.set_ylim(1e-15, 10)
+        panels[0].plot(t["iteration"], t[error], color=color, linewidth=2, label=name)
+        panels[1].plot(t["iteration"], t["true_residual"], color=color, linewidth=2)
+        panels[1].plot(t["iteration"], t["solver_residual"], color=color, linewidth=1.1, linestyle=(0, (3, 2)))
+    for ax, column in zip(panels, (error, "true_residual")):
+        last = [np.log10(runs[name][column][-1]) for name in TYPES]
+        for name, value, place in zip(TYPES, last, spread(last, (high - low) / 22)):
+            ax.annotate(name, (runs[name]["iteration"][-1], 10**value), (end * 1.02, 10**place), textcoords="data",
+                        va="center", fontsize=9, color=INK)
+        ax.set_xlim(0, end * 1.24)
+        ax.set_xticks([k for k in ax.get_xticks() if 0 <= k <= end])
+        ax.set_ylim(10**low, 10**high)
+    panels[0].legend(frameon=False, fontsize=10, labelcolor=INK, loc="lower left")
     fig.tight_layout()
-    fig.savefig(target / "heat_sink_2d_precision.png", dpi=130)
+    fig.savefig(path, dpi=130)
     plt.close(fig)
 
 
-def main():
-    if len(sys.argv) != 3:
-        sys.exit(__doc__)
-    app, target = Path(sys.argv[1]).resolve(), Path(sys.argv[2])
-    target.mkdir(parents=True, exist_ok=True)
+def heat_sink(build, target):
+    app = build / "applications/krylov/heat_sink_2d/heat_sink_2d"
     lines = {**SOLVERS, **TYPES}
     with ThreadPoolExecutor(max_workers=min(4, os.cpu_count() or 1)) as pool:
         runs = dict(zip(lines, pool.map(lambda line: trace(app, line[1]), lines.values())))
     solvers(runs, target)
-    precision(runs, target)
+    precision({name: runs[name] for name in TYPES}, target / "heat_sink_2d_precision.png", "CG + Jacobi", what="Relative error in the temperature")
+
+
+def application(build, target, problem):
+    tool = build / "benchmarks/krylov/application_convergence"
+    # Half the hardware threads, so that the machine stays usable.
+    cores = max(1, (os.cpu_count() or 2) // 2)
+    solver, resolves = SOLVER[problem]
+    with ThreadPoolExecutor(max_workers=1 if resolves else cores) as pool:
+        runs = dict(zip(TYPES, pool.map(lambda name: run([tool, problem, name, "1", str(cores if resolves else 1)]), TYPES)))
+    if problem == "semiconductor_3d":   # densities over twelve decades
+        precision(runs, target / f"{problem}_convergence.png", solver, "componentwise_error", "Largest relative error of any density")
+    else:
+        precision(runs, target / f"{problem}_convergence.png", solver)
+
+
+def main():
+    if len(sys.argv) < 3:
+        sys.exit(__doc__)
+    build, target = Path(sys.argv[1]).resolve(), Path(sys.argv[2])
+    target.mkdir(parents=True, exist_ok=True)
+    problems = sys.argv[3:] or ["heat_sink_2d", *SOLVER]
+    for problem in problems:
+        if problem == "heat_sink_2d":
+            heat_sink(build, target)
+        elif problem in SOLVER:
+            application(build, target, problem)
+        else:
+            sys.exit(f"unknown problem: {problem}")
+        print(problem, flush=True)
 
 
 if __name__ == "__main__":

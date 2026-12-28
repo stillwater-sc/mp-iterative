@@ -21,6 +21,18 @@ CG with the diagonal preconditioner: 109 iterations. CGS and TFQMR never converg
 
 The load is applied at the tip and the clamp is at the root. CG has to carry the information along the whole beam before it can bend: at iteration 7 almost nothing has moved, at 22 the tip starts, at 55 the shape is right to 0.2%. The residual meanwhile is still 0.9. For this problem the residual norm is a poor stopping test.
 
+## Convergence
+
+![Error and residual against iteration for five number types](../img/applications/elasticity_3d_convergence.png)
+
+- **The residual first goes the wrong way.** It climbs to 7.5 at iteration 43, while the load travels down the beam. The error, which is
+  what CG works on (in the energy norm), falls all along. At iteration 55 the residual is 0.9 and the error 0.2%.
+- **After that it is the other way round for low precision**: the floors lie high, 7.6e-4 for `float`, because every one of the 81-term
+  row sums is rounded.
+- **CG's own residual keeps falling** (dashed). In `float` it says 3e-10 at the end, where the truth is 7.6e-4.
+
+The runs have no tolerance and 2.5 times double's iterations, as in the "lowest residual" columns below.
+
 ## Where the numerics get hard
 
 - **Long row sums.** 81 products per row, many of which cancel. Accumulation error is a first-order effect, so this is the quire's best case among the ten.
@@ -118,6 +130,8 @@ cmake --build build -j --target application_probe mixed_precision_probe
 export MTL5_NUM_THREADS=1
 ./build/benchmarks/krylov/application_probe elasticity_3d "posit<48,2>"
 ./build/benchmarks/krylov/mixed_precision_probe refine elasticity_3d
+cmake --build build -j --target application_convergence
+scripts/plot_convergence.py build/ docs/img/applications/ elasticity_3d
 ```
 
 ## Questions to explore

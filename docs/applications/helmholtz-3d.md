@@ -21,6 +21,20 @@ The prototype splits $u$ into real and imaginary parts, which gives a real nonsy
 
 Wave fronts leave the source, hit the walls and come back. Iterations 18 and 55 show large wrong waves, an error of 200%, before the reflections cancel. Nothing useful is visible until the last third of the iterations.
 
+## Convergence
+
+![Error and residual against iteration for five number types](../img/applications/helmholtz_3d_convergence.png)
+
+- **Here low precision does cost iterations.** To a residual near 1e-8: about 290 in double, 400 in `posit<48,2>`, 560 in `posit<40,2>`. The lines
+  part long before any floor, because IDR(s) on an indefinite matrix amplifies rounding errors.
+- **Nothing happens for 150 iterations**, and the way there is rough: at iteration 50 double's residual jumps to 2,400.
+- **`float` never gets a usable answer**: its error is still 7% after 720 iterations. `posit<32,2>` gets to 1e-5 and drifts off again.
+- **The solver is honest.** MTL5's IDR(s) goes back to the true residual so often that the dashed lines lie under the solid ones.
+
+Each point is a solve of its own, stopped at that iteration, about every seventh. Peaks in between do not show.
+
+The runs have no tolerance and 2.5 times double's iterations, as in the "lowest residual" columns below.
+
 ## Where the numerics get hard
 
 - **Many eigenvalues on both sides of zero**, more of them as the frequency rises.
@@ -119,6 +133,8 @@ cmake --build build -j --target application_probe mixed_precision_probe
 export MTL5_NUM_THREADS=1
 ./build/benchmarks/krylov/application_probe helmholtz_3d "posit<48,2>"
 ./build/benchmarks/krylov/mixed_precision_probe refine helmholtz_3d
+cmake --build build -j --target application_convergence
+scripts/plot_convergence.py build/ docs/img/applications/ helmholtz_3d
 ```
 
 ## Questions to explore

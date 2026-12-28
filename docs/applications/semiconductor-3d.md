@@ -21,6 +21,20 @@ BiCGSTAB with ILU(0) takes 18 iterations, CGS and TFQMR 16. Without ILU(0) CGS d
 
 Three surfaces of constant density, nine decades apart, start as flat sheets. In a few iterations they bend down around the n-type well, and by iteration 9 the error is 2e-4. Convergence is this fast because ILU(0) of an M-matrix is a very good preconditioner.
 
+## Convergence
+
+![Error and residual against iteration for five number types](../img/applications/semiconductor_3d_convergence.png)
+
+The error here is that of the worst single density, since a norm would only see the largest.
+
+- **All types are equally fast**, and done within 10 to 30 iterations.
+- **The order of the types is not the usual one.** `posit<32,2>` stops a hundred times above `float`: the densities are in raw units, far from 1,
+  where posits are coarse. [Better units](number-formats.md) put that right.
+- **BiCGSTAB's own residual falls to nothing** (dashed) while the true one stands still, and in `posit<32,2>` the solver finally
+  breaks down at iteration 35 with nothing left to work on.
+
+The runs have no tolerance and 2.5 times double's iterations, as in the "lowest residual" columns below.
+
 ## Where the numerics get hard
 
 - **Dynamic range.** The solution spans $e^{28}\approx10^{12}$. A 2-norm residual cannot see the minority carriers, so this application is judged by the largest *componentwise* relative error.
@@ -118,6 +132,8 @@ cmake --build build -j --target application_probe mixed_precision_probe
 export MTL5_NUM_THREADS=1
 ./build/benchmarks/krylov/application_probe semiconductor_3d "posit<48,2>"
 ./build/benchmarks/krylov/mixed_precision_probe refine semiconductor_3d
+cmake --build build -j --target application_convergence
+scripts/plot_convergence.py build/ docs/img/applications/ semiconductor_3d
 ```
 
 ## Questions to explore

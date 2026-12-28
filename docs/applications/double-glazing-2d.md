@@ -21,6 +21,17 @@ GMRES keeps every direction and minimizes the residual, at growing cost, so it i
 
 At iteration 1 only the hot wall is warm. By iteration 9 GMRES has carried heat around the outside of the vortex; the well-mixed centre fills in last, between iterations 28 and 69.
 
+## Convergence
+
+![Error and residual against iteration for five number types](../img/applications/double_glazing_2d_convergence.png)
+
+- **The restarts show.** GMRES knows only an estimate of its residual between restarts (dashed), and replaces it by the true one every
+  30 iterations. At the floor that gives the saw-tooth: each cycle believes in progress that the restart takes back.
+- **The iterations do not depend on the type.** Down to its own floor, every type stays with double.
+- **Error and residual fall in different steps.** From iteration 56 to 60 the error drops twelvefold, the residual by less than two.
+
+The runs have no tolerance and 2.5 times double's iterations, as in the "lowest residual" columns below.
+
 ## Where the numerics get hard
 
 - **Nonnormality.** Eigenvalues no longer predict convergence; transient growth does.
@@ -119,6 +130,8 @@ cmake --build build -j --target application_probe mixed_precision_probe
 export MTL5_NUM_THREADS=1
 ./build/benchmarks/krylov/application_probe double_glazing_2d "posit<48,2>"
 ./build/benchmarks/krylov/mixed_precision_probe refine double_glazing_2d
+cmake --build build -j --target application_convergence
+scripts/plot_convergence.py build/ docs/img/applications/ double_glazing_2d
 ```
 
 ## Questions to explore

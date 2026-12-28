@@ -1,0 +1,53 @@
+// Every point of a convergence history is the iterate a solve stopped there
+// returns, for solvers that show their iterate and for those that do not.
+#include <cmath>
+#include <cstdlib>
+#include <iostream>
+#include <string>
+
+#include <sw/mp_iterative/benchmark/convergence_history.hpp>
+
+namespace {
+
+using namespace sw::mp_iterative::benchmark;
+
+int g_failures = 0;
+
+void check(bool ok, const std::string& what) {
+    if (!ok) { std::cerr << "FAIL: " << what << '\n'; ++g_failures; }
+}
+
+template <typename T>
+void agrees(const application_problem& p, int iterations, std::size_t points) {
+    const auto reference = reference_solution(p);
+    const auto h = convergence_history<T>(p, iterations, 5, reference, 2);
+    check(h.size() == points, p.name + ": " + std::to_string(h.size()) + " points");
+    check(!h.empty() && h.front().iteration == 0 && h.front().true_residual == 1 && std::abs(h.front().forward_error - 1) < 1e-12,
+          p.name + ": starts from zero");
+    int previous = -1;
+    for (const auto& c : h) {
+        check(c.iteration > previous, p.name + ": in order");
+        previous = c.iteration;
+        check(c.solver_residual > 0, p.name + ": has the solver's residual");
+        if (c.iteration == 0) continue;
+        const auto o = solve_application<T>(p, 1e-30, c.iteration);
+        check(o.residual == c.true_residual && forward_error(p, o.x, reference) == c.forward_error,
+              p.name + ": iterate " + std::to_string(c.iteration) + " is what a solve stopped there returns");
+    }
+    check(previous == iterations, p.name + ": reaches the last iteration");
+}
+
+} // namespace
+
+int main() {
+    agrees<double>(reservoir_3d(5), 12, 13);        // cg
+    agrees<float>(stokes_3d(4), 15, 16);            // minres, singular
+    agrees<double>(double_glazing_2d(10), 15, 6);   // gmres: sampled
+    agrees<double>(semiconductor_3d(5), 5, 6);      // bicgstab: sampled
+    // cg scales a faint system in float, so its x is not the iterate: sampled.
+    heat_sink_params faint;
+    faint.power = 1e-20;
+    agrees<float>(heat_sink_2d(8, faint), 20, 6);
+    if (g_failures == 0) std::cout << "test_convergence_history: PASS\n";
+    return g_failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
+}

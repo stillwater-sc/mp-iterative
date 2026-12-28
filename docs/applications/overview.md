@@ -49,6 +49,11 @@ arithmetic rounding does two separate things, and it pays to keep them apart:
 - **It sets a floor.** The attainable residual is about $u\,\|A\|\,\|x\|/\|b\|$, with $u$ the unit
   roundoff. No number of iterations goes below it.
 
+Every page has a graph of error and residual against iteration that shows which of the two is at work. On seven of the ten only the floor
+is: all types converge equally fast and stop at different heights. On [Helmholtz](helmholtz-3d.md#convergence) and
+[tomography](tomography-3d.md#convergence) low precision also delays. And the [pressure projection](pressure-projection-3d.md#convergence)
+shows a third effect: go on for too long and the answer gets worse again.
+
 ## What we found
 
 1. **48-bit posits reach a residual of 1e-8 on all ten problems, as double does.** On nine
