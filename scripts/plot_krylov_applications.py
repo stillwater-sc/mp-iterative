@@ -190,7 +190,7 @@ def figure(path, target):
         ax.text2D(0.5, 0.965, note, transform=ax.transAxes, ha="center", fontsize=9, color=MUTED)
     levels = f" ({extra[1]})" if extra else ""
     fig.text(0.012, 0.955, f"{title}{levels}", fontsize=13, color=INK, weight="bold")
-    fig.text(0.988, 0.955, f"{method}, {last} iterations to {rtol:.0e} in double".replace("e-0", "e-"), fontsize=10, color=MUTED, ha="right")
+    fig.text(0.988, 0.955, f"{method}, {last} iterations to {rtol:.10g} in double".replace("e-0", "e-"), fontsize=10, color=MUTED, ha="right")
     fig.subplots_adjust(left=0.005, right=0.995, bottom=0.0, top=0.84, wspace=0.02)
     fig.savefig(target / f"{path.stem}.png", dpi=80)
     plt.close(fig)

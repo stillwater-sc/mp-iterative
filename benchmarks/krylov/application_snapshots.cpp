@@ -47,7 +47,7 @@ int main(int argc, char* argv[]) try {
         const int last = double_iterations(p, rtol);
         std::unique_ptr<std::FILE, int (*)(std::FILE*)> f(std::fopen((directory + "/" + name + ".txt").c_str(), "w"), &std::fclose);
         if (!f) throw std::runtime_error("cannot write to " + directory);
-        std::fprintf(f.get(), "%zu %zu %zu %s %d %g\n", p.grid[0], p.grid[1], p.grid[2], krylov_name(p.method), last, rtol);
+        std::fprintf(f.get(), "%zu %zu %zu %s %d %.10g\n", p.grid[0], p.grid[1], p.grid[2], krylov_name(p.method), last, rtol);
         int previous = 0;
         for (double k = 1; previous < last; k *= 1.25) {
             const int now = std::min(last, static_cast<int>(k));

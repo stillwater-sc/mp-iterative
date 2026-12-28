@@ -117,6 +117,7 @@ int main() {
     auto zero = ones;
     zero[0] = 0;
     check(std::isnan(componentwise_error(small, bad, zero)), "componentwise_error keeps a NaN where the reference is zero");
+    check(std::isnan(componentwise_error(small, ones, bad)), "componentwise_error keeps a NaN of the reference");
 
     // Bad requests are refused: a scale that would wrap, a name that is not
     // there, an inner solve out of iterations, a preconditioner of the projector.

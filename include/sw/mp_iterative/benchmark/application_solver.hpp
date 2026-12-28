@@ -341,7 +341,10 @@ inline double componentwise_error(const application_problem& p, std::vector<doub
     double e = 0;
     for (std::size_t i = 0; i < x.size(); ++i) {
         if (std::isnan(x[i])) return x[i];
-        if (reference[i] != 0) e = std::max(e, std::abs((x[i] - reference[i]) / reference[i]));
+        if (reference[i] == 0) continue;
+        const double c = std::abs((x[i] - reference[i]) / reference[i]);
+        if (std::isnan(c)) return c;
+        e = std::max(e, c);
     }
     return e;
 }

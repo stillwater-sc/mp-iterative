@@ -62,8 +62,8 @@ At 64 bits `takum<64>` goes below double on all ten problems, `posit<64,2>` on n
 ## Helmholtz
 
 Precision changes the iteration count there. Relative to double, iterations × bits is 1.03 for
-`posit<48,2>`, 0.95 for `takum<48>`, 0.92 for `takum_log<48>` and `takum<40>`. These are the only
-formats below 56 bits that saved any traffic on this problem. One run of an erratic method is thin evidence,
+`posit<48,2>`, 0.95 for `takum<48>`, 0.92 for `takum_log<48>` and `takum<40>`. The three takums below 1
+are the only formats under 56 bits that saved any traffic on this problem. One run of an erratic method is thin evidence,
 so treat it as something to check at larger sizes.
 
 ## Low precision inside a double solve
