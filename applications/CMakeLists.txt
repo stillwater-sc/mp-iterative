@@ -14,3 +14,7 @@ add_subdirectory(stationary/sor_precision)
 # CG convergence across precisions x accumulator strategies (naive/fma/quire).
 # Reproduces the pure variants of the Universal CG dynamics study.
 add_subdirectory(krylov/cg_precision)
+
+# 2D heat sink (epic #54): CG against the methods it replaced, in a choice of
+# number types and accumulators.
+add_subdirectory(krylov/heat_sink_2d)

@@ -1,0 +1,152 @@
+// The heat sink application (epic #54) in the small: physics, solvers, observer
+// and accumulators, on grids that solve in milliseconds.
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <iostream>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+#include <sw/mp_iterative/benchmark/counting_scalar.hpp>
+#include <sw/mp_iterative/benchmark/spd_solvers.hpp>
+
+namespace {
+
+using namespace sw::mp_iterative;
+using namespace sw::mp_iterative::benchmark;
+
+int g_failures = 0;
+
+void check(bool ok, const std::string& what) {
+    if (!ok) { std::cerr << "FAIL: " << what << '\n'; ++g_failures; }
+}
+
+template <typename F>
+bool refused(F f) {
+    try { f(); } catch (const std::invalid_argument&) { return true; }
+    return false;
+}
+
+// Uniform conductivity, T = f(x) (1 - y^2) with f = 1 + 3 x^2 - 2 x^3.
+double error_against_known_solution(std::size_t m) {
+    const auto f = [](double x) { return 1 + x * x * (3 - 2 * x); };
+    auto s = heat_sink_params::uniform(400);
+    s.source = [&](double x, double y) { return -400 * ((6 - 12 * x) * (1 - y * y) - 2 * f(x)); };
+    const auto r = solve_spd<double>(heat_sink_2d(m, s), {.rtol = 1e-12});
+    double e = 0;
+    for (std::size_t j = 0; j < m; ++j)
+        for (std::size_t i = 0; i < m; ++i) {
+            const double x = (i + 0.5) / m, y = (j + 0.5) / m;
+            e = std::max(e, std::abs(r.x[j * m + i] - f(x) * (1 - y * y)));
+        }
+    return e;
+}
+
+void physics() {
+    const double order = std::log2(error_against_known_solution(16) / error_against_known_solution(32));
+    check(order > 1.9 && order < 2.1, "second order on uniform copper, got " + std::to_string(order));
+
+    // All the heat that goes in leaves through the top.
+    const std::size_t m = 24;
+    const heat_sink_params s;
+    const auto p = heat_sink_2d(m, s);
+    const auto r = solve_spd<double>(p, {.rtol = 1e-12});
+    double in = 0, out = 0;
+    for (const double v : p.b) in += v;
+    for (std::size_t i = 0; i < m; ++i) {
+        const bool fin = static_cast<std::size_t>((i + 0.5) / m * 10) % 2 == 0;
+        out += 2 * (fin ? s.k_sink : s.k_air) * r.x[(m - 1) * m + i];
+    }
+    check(std::abs(in - out) < 1e-9 * in, "heat is conserved");
+    check(*std::min_element(r.x.begin(), r.x.end()) > 0, "nowhere is colder than ambient");
+
+    // The temperature is proportional to the power and to the width squared.
+    auto t = s;
+    t.power *= 3;
+    t.width = 2;
+    const auto scaled = solve_spd<double>(heat_sink_2d(m, t), {.rtol = 1e-12});
+    check(std::abs(scaled.x[0] / r.x[0] - 12) < 1e-8, "scales with power and width");
+
+    check(refused([] { heat_sink_2d(8, {.k_air = 0}); }), "a zero conductivity is refused");
+    check(refused([] { heat_sink_2d(8, {.width = -1}); }), "a negative width is refused");
+    check(refused([] { heat_sink_2d(8, {.fins = 0}); }), "no fins are refused");
+}
+
+void contrast() {
+    // With the diagonal preconditioner, material contrast hardly costs CG anything.
+    const int uniform = solve_spd<double>(heat_sink_2d(24, heat_sink_params::with_contrast(1)), {}).iterations;
+    const auto extreme = solve_spd<double>(heat_sink_2d(24, heat_sink_params::with_contrast(1e6)), {});
+    check(extreme.error_code == 0 && extreme.iterations < 2 * uniform,
+          "contrast 1e6: " + std::to_string(extreme.iterations) + " iterations, " + std::to_string(uniform) + " at contrast 1");
+}
+
+void solvers() {
+    const auto p = heat_sink_2d(16);
+    const auto run = [&](spd_method m, double omega = 1) {
+        const auto r = solve_spd<double>(p, {.method = m, .omega = omega, .rtol = 1e-6, .max_iterations = 100000});
+        check(r.error_code == 0 && r.residual <= 1.01e-6, "a comparison solver converges");
+        return r.iterations;
+    };
+    const int jacobi = run(spd_method::jacobi), gs = run(spd_method::sor), sor = run(spd_method::sor, 1.8);
+    const int sd = run(spd_method::steepest_descent), cg = run(spd_method::cg);
+    check(cg < sor && sor < gs && gs < jacobi && 10 * cg < sd, "CG beats SOR beats Gauss-Seidel beats Jacobi: " +
+          std::to_string(cg) + ' ' + std::to_string(sor) + ' ' + std::to_string(gs) + ' ' + std::to_string(jacobi) + ", steepest descent " + std::to_string(sd));
+    check(refused([&] { run(spd_method::sor, 2); }), "omega = 2 is refused");
+    check(refused([] { spd_method_from("cgs"); }), "an unknown solver is refused");
+}
+
+void observer() {
+    const auto p = heat_sink_2d(16);
+    const auto reference = reference_solution(p);
+    std::vector<int> seen;
+    std::vector<double> energy, last;
+    const auto r = solve_spd<double>(p, {}, [&](int k, const auto& x, double) {
+        seen.push_back(k);
+        last.assign(p.n(), 0);
+        for (std::size_t i = 0; i < p.n(); ++i) last[i] = x(i);
+        energy.push_back(energy_error(p, last, reference));
+    });
+    bool in_order = static_cast<int>(seen.size()) == r.iterations + 1, falling = true;
+    for (std::size_t k = 0; k < seen.size(); ++k) in_order = in_order && seen[k] == static_cast<int>(k);
+    for (std::size_t k = 1; k < energy.size(); ++k) falling = falling && energy[k] < energy[k - 1];
+    check(in_order, "the observer sees every iterate once, from 0");
+    check(falling, "CG lowers the energy norm of the error in every iteration");
+    check(last == r.x, "the last iterate seen is the solution");
+
+    // Watching, and routing the product through an operator, change nothing.
+    const auto plain = solve_application<double>(p, 1e-8, 1000);
+    check(plain.iterations == r.iterations && plain.x == r.x, "bit for bit MTL5's own CG");
+}
+
+template <typename MatvecAcc, typename DotAcc>
+op_counts counts(const application_problem& p) {
+    tally() = {};
+    const auto r = solve_spd<counted, MatvecAcc, DotAcc>(p, {.rtol = 1e-30, .max_iterations = 5});
+    check(r.iterations == 5, "ran the requested iterations");
+    return tally();
+}
+
+void accumulators() {
+    // Each accumulator gets its own part of CG: the product with A sums nnz
+    // terms into n results, a dot product sums n terms into one.
+    const auto p = heat_sink_2d(12);
+    const double n = static_cast<double>(p.n()), nnz = static_cast<double>(p.A.nnz());
+    const auto matvec = counts<counting_accumulator, void>(p), dot = counts<void, counting_accumulator>(p);
+    const auto both = counts<counting_accumulator, counting_accumulator>(p), none = counts<void, void>(p);
+    check(matvec.acc_round >= 5 * n && matvec.acc_mac * n == matvec.acc_round * nnz, "the first accumulator sums the rows of A x only");
+    check(dot.acc_round >= 10 && dot.acc_mac == dot.acc_round * n, "the second sums the dot products only");
+    check(both.acc_mac == matvec.acc_mac + dot.acc_mac && none.acc_mac == 0, "together they cover both");
+}
+
+} // namespace
+
+int main() {
+    physics();
+    contrast();
+    solvers();
+    observer();
+    accumulators();
+    if (g_failures == 0) std::cout << "test_heat_sink_2d: PASS\n";
+    return g_failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
+}

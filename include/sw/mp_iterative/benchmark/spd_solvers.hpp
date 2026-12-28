@@ -1,0 +1,136 @@
+#pragma once
+// mp-iterative benchmarking -- CG and the methods it replaced, iterate by iterate.
+//
+// solve_spd<T, MatvecAcc, DotAcc> runs one of five methods on a symmetric
+// positive definite application problem. All stop on the same test, a residual
+// norm below rtol ||b||, count one product with A per iteration, and show each
+// iterate to an observer, so their histories compare directly.
+
+#include <chrono>
+#include <cmath>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+#include <mtl/itl/smoother/jacobi.hpp>
+#include <mtl/itl/smoother/sor.hpp>
+
+#include <sw/mp_iterative/benchmark/application_solver.hpp>
+#include <sw/mp_iterative/observing_iteration.hpp>
+#include <sw/mp_iterative/split_accumulator.hpp>
+
+namespace sw::mp_iterative::benchmark {
+
+enum class spd_method { jacobi, sor, steepest_descent, cg };
+
+/// Throws std::invalid_argument for an unknown name. Gauss-Seidel is SOR with omega = 1.
+inline spd_method spd_method_from(const std::string& name) {
+    if (name == "jacobi") return spd_method::jacobi;
+    if (name == "sor") return spd_method::sor;
+    if (name == "sd") return spd_method::steepest_descent;
+    if (name == "cg") return spd_method::cg;
+    throw std::invalid_argument("unknown solver: " + name);
+}
+
+struct spd_options {
+    spd_method method = spd_method::cg;
+    precond pc = precond::jacobi;   ///< of cg and steepest descent
+    double omega = 1;               ///< of sor
+    double rtol = 1e-8;
+    int max_iterations = 1000;
+};
+
+/// observe(k, x, r) sees iterate k as a dense_vector<T> and the relative
+/// residual the solver believes in; k = 0 is the zero initial guess.
+template <typename T, typename MatvecAcc = void, typename DotAcc = void, typename Observer>
+solve_outcome solve_spd(const application_problem& p, const spd_options& o, Observer observe) {
+    using vector = mtl::vec::dense_vector<T>;
+    if (p.normal_equations) throw std::invalid_argument(p.name + ": solve_spd needs the matrix itself");
+    const std::size_t n = p.n();
+    const auto A = p.A.matrix<T>();
+    vector b(n), x(n, T(0));
+    for (std::size_t i = 0; i < n; ++i) b(i) = T(p.b[i]);
+    const double b_norm = static_cast<double>(mtl::two_norm(b));
+
+    using clock = std::chrono::steady_clock;
+    clock::time_point start, stop;
+    observing_iteration iter(mtl::itl::basic_iteration<T>(b, o.max_iterations, T(o.rtol)), [&](int k, T r) {
+        observe(k, static_cast<const vector&>(x), relative(static_cast<double>(r), b_norm));
+    });
+
+    // r = b - A x
+    vector r(n), q(n);
+    const auto residual = [&] {
+        mtl::mult<MatvecAcc>(A, x, q);
+        for (std::size_t i = 0; i < n; ++i) r(i) = b(i) - q(i);
+    };
+    const auto sweeps = [&](const auto& smoother) {
+        start = clock::now();
+        for (residual(); !iter.finished(r); residual()) {
+            smoother(x, b);
+            ++iter;
+        }
+        stop = clock::now();
+    };
+
+    switch (o.method) {
+        case spd_method::jacobi: sweeps(mtl::itl::smoother::jacobi<mtl::mat::compressed2D<T>, MatvecAcc>(A)); break;
+        case spd_method::sor:
+            if (!(o.omega > 0 && o.omega < 2)) throw std::invalid_argument("sor: omega must be between 0 and 2");
+            sweeps(mtl::itl::smoother::sor<mtl::mat::compressed2D<T>, MatvecAcc>(A, T(o.omega)));
+            break;
+        case spd_method::steepest_descent: {
+            const application_precond<T> M(p, o.pc, &A);
+            vector z(n);
+            start = clock::now();
+            for (residual(); !iter.finished(r);) {
+                M.solve(z, r);
+                mtl::mult<MatvecAcc>(A, z, q);
+                const T zq = mtl::dot<DotAcc, T>(z, q);
+                if (!(zq > T(0))) { iter.fail(2, "steepest descent: z^T A z is not positive"); break; }
+                const T alpha = mtl::dot<DotAcc, T>(r, z) / zq;
+                for (std::size_t i = 0; i < n; ++i) x(i) += alpha * z(i);
+                for (std::size_t i = 0; i < n; ++i) r(i) -= alpha * q(i);
+                ++iter;
+            }
+            stop = clock::now();
+            break;
+        }
+        case spd_method::cg: {
+            const application_precond<T> M(p, o.pc, &A);
+            const accumulating_operator<T, MatvecAcc> op(A);
+            start = clock::now();
+            mtl::itl::cg<DotAcc>(op, x, b, M, iter);
+            stop = clock::now();
+            break;
+        }
+    }
+
+    solve_outcome out;
+    out.seconds = std::chrono::duration<double>(stop - start).count();
+    out.iterations = iter.iterations();
+    out.error_code = iter.error_code();
+    out.x.resize(n);
+    std::vector<long double> xl(n);
+    for (std::size_t i = 0; i < n; ++i) xl[i] = out.x[i] = static_cast<double>(x(i));
+    out.residual = relative(norm2(double_residual(p, xl, p.b)), norm2(p.b));
+    return out;
+}
+
+template <typename T, typename MatvecAcc = void, typename DotAcc = void>
+solve_outcome solve_spd(const application_problem& p, const spd_options& o) {
+    return solve_spd<T, MatvecAcc, DotAcc>(p, o, [](int, const auto&, double) {});
+}
+
+/// sqrt(e^T A e) for e = x - reference: what CG minimizes.
+inline double energy_error(const application_problem& p, const std::vector<double>& x, const std::vector<double>& reference) {
+    long double s = 0;
+    for (std::size_t i = 0; i < p.n(); ++i) {
+        long double row = 0;
+        for (const auto& [j, v] : p.A.row(i)) row += static_cast<long double>(v) * (x[j] - reference[j]);
+        s += (x[i] - reference[i]) * row;
+    }
+    return static_cast<double>(std::sqrt(std::max(s, 0.0L)));
+}
+
+} // namespace sw::mp_iterative::benchmark
