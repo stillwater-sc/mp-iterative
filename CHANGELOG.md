@@ -25,6 +25,13 @@ Format follows [Conventional Commits](https://www.conventionalcommits.org/).
 - `split_accumulator.hpp`: separate accumulators for the matrix product and the dot products (#32).
 - `benchmark/spd_solvers.hpp`: CG, steepest descent, SOR and Jacobi behind one interface.
 
+#### 2D double glazing application (epic #55)
+- `applications/krylov/double_glazing_2d`: eight solvers for a nonsymmetric system, with diffusion, wind, number type, accumulators and
+  the precision of ILU(0) on the command line, a trace, and seven studies.
+- Its `--study precond`: GMRES takes ILU(0) in 8 bits, IDR(4) in 12, BiCG and QMR need 40 to 48. Drawn by `scripts/plot_double_glazing.py`.
+- `benchmark/nonsymmetric_solvers.hpp`: the eight solvers with the accumulator of A x and the preconditioner's type chosen at run time.
+- `benchmark/command_line.hpp` and `benchmark/accumulator_choice.hpp`: shared by the applications. `accumulating_operator` has a transpose.
+
 #### Documentation site
 - Type names in tables stay on one line.
 

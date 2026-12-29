@@ -75,6 +75,8 @@ the ten problems `posit<48,2>` reached a residual 20 to 120 times below `cfloat<
    [reservoir](reservoir-3d.md), [recirculating flow](double-glazing-2d.md) and
    [semiconductor](semiconductor-3d.md). Compare with IEEE half, which did as well as `posit<16,2>`
    on two and better on the reservoir, and with the logarithmic `takum_log<16>`, the best 16-bit format there.
+   It has to be paired with the right solver: on the recirculating flow GMRES takes ILU(0) in 8 bits and IDR(4) in 12,
+   while BiCG and QMR [need 40 to 48](double-glazing-2d.md#how-few-bits-the-preconditioner-needs-depends-on-the-solver).
 2. **A 20- to 24-bit posit Krylov core** inside a 64-bit residual loop. `posit<24,2>` served nine of
    ten problems at a third of double's width, for 0.99 to 3.6 times the iterations.
 3. **An exact dot-product unit for 81-term rows**, for [elasticity](elasticity-3d.md). Its emulated
