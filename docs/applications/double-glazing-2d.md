@@ -108,8 +108,8 @@ in $10^9$, with at most five times double's iterations. The numbers are medians 
 
 - **GMRES takes 8 bits**, IDR(4) 12, BiCGSTAB 16 and BiCGSTAB(4) 20, if all nine runs are to converge.
 - **CGS and TFQMR need 32 bits, BiCG 40 and QMR 48.** BiCG and QMR fail even with ILU(0) in `float`. BiCG's two sequences stay
-  biorthogonal only while $M^{-1}$ and $M^{-T}$ are the same linear operator every time. Rounding makes them slightly different
-  ones, and the short recurrences never look back to correct it.
+  biorthogonal only while the solve with $M$ and the solve with $M^T$ are exact transposes of each other, and the same in every
+  iteration. Rounding makes them slightly inconsistent, and the short recurrences never look back to correct it.
 
 So a unit for low-precision triangular solves belongs beside GMRES or IDR(s). With BiCG or QMR it would need nearly full precision.
 

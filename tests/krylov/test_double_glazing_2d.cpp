@@ -49,11 +49,13 @@ void order() {
         s.wall = [](double x, double y) { return std::exp(x) * std::cos(y); };
         s.source = [](double x, double y) { return std::exp(x) * (2 * y * (1 - x * x) * std::cos(y) + 2 * x * (1 - y * y) * std::sin(y)); };
         const auto r = run(double_glazing_2d(m, s), krylov_method::gmres, 30, precond::ilu0, 3000, 1e-11);
+        // std::max skips a NaN, so a broken solve would have no error at all.
+        check(std::all_of(r.x.begin(), r.x.end(), [](double v) { return std::isfinite(v); }), "the manufactured solution is finite");
         double e = 0;
         for (std::size_t j = 0; j < m; ++j)
             for (std::size_t i = 0; i < m; ++i)
                 e = std::max(e, std::abs(r.x[j * m + i] - s.wall(-1 + (2 * i + 1.0) / m, -1 + (2 * j + 1.0) / m)));
-        if (previous > 0) check(previous / e > 1.8 && previous / e < 2.2, "the error halves with the cell size: " + std::to_string(previous / e));
+        if (m > 16) check(previous / e > 1.8 && previous / e < 2.2, "the error halves with the cell size: " + std::to_string(previous / e));
         previous = e;
     }
 }
