@@ -21,6 +21,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
+#include <filesystem>
 #include <fstream>
 #include <map>
 #include <memory>
@@ -69,6 +70,8 @@ solve      --solver cg          cg, sd (steepest descent), sor, jacobi
            --rtol 1e-8          relative residual to stop at
            --max-iterations 5000
 output     --trace FILE         CSV, one row per iteration
+           --iterates FILE      CSV without a header: -1 and the reference solution,
+                                then each iteration and its temperatures, row by row
            --study NAME         order, contrast, solvers, accumulators, cost, precond;
                                 the types of contrast, accumulators and cost, the grids
                                 and accumulators of cost, and the --ic0 options of
@@ -115,7 +118,7 @@ private:
         {"--grid", ""}, {"--k-die", "150"}, {"--k-interface", "5"}, {"--k-sink", "400"}, {"--k-air", "0.026"},
         {"--power", "1e4"}, {"--width", "1"}, {"--fins", "5"}, {"--solver", "cg"}, {"--precond", "jacobi"},
         {"--omega", "1"}, {"--type", ""}, {"--matvec", ""}, {"--dot", ""}, {"--ic0-store", ""}, {"--ic0-work", ""}, {"--ic0-scaled", ""}, {"--rtol", "1e-8"},
-        {"--max-iterations", "5000"}, {"--trace", ""}, {"--study", ""}};
+        {"--max-iterations", "5000"}, {"--trace", ""}, {"--iterates", ""}, {"--study", ""}};
 };
 
 /// Calls f.template operator()<T>() for the type called `name`.
@@ -464,25 +467,51 @@ int main(int argc, char* argv[]) try {
     }
 
     const auto reference = reference_solution(p);
-    std::ofstream trace;
-    if (!cl.text("--trace").empty()) {
-        trace.open(cl.text("--trace"));
-        if (!trace) throw std::runtime_error("cannot write to " + cl.text("--trace"));
+    std::ofstream trace, iterates;
+    const auto open = [&](std::ofstream& file, const char* option) {
+        if (cl.text(option).empty()) return;
+        file.open(cl.text(option));
+        if (!file) throw std::runtime_error("cannot write to " + cl.text(option));
+    };
+    const auto close = [&](std::ofstream& file, const char* option) {
+        if (!file.is_open()) return;
+        file.close();
+        if (!file) throw std::runtime_error("cannot write to " + cl.text(option));
+    };
+    const auto write_iterate = [&](int k, const std::vector<double>& field) {
+        iterates << k;
+        for (const double v : field) iterates << ',' << v;
+        iterates << '\n';
+    };
+    const auto one_file_each = [&] {
+        const auto &a = cl.text("--trace"), &b = cl.text("--iterates");
+        if (std::filesystem::exists(a) && std::filesystem::exists(b) && std::filesystem::equivalent(a, b))
+            throw std::invalid_argument("--trace and --iterates need a file each");
+    };
+    one_file_each();          // before a file that is there is overwritten
+    open(trace, "--trace");
+    one_file_each();          // a new file has a name only now
+    open(iterates, "--iterates");
+    if (iterates.is_open()) {
+        iterates.precision(17);
+        write_iterate(-1, reference);
+    }
+    if (trace.is_open()) {
         trace << "iteration,solver_residual,true_residual,forward_error,energy_error,peak\n";
     }
     std::vector<double> x(p.n());
     std::vector<long double> xl(p.n());
     const auto r = solve(p, o, type, matvec, dot, [&](int k, const auto& iterate, double believed) {
-        if (!trace.is_open()) return;
+        if (!trace.is_open() && !iterates.is_open()) return;
         for (std::size_t i = 0; i < p.n(); ++i) xl[i] = x[i] = static_cast<double>(iterate(i));
+        if (iterates.is_open()) write_iterate(k, x);
+        if (!trace.is_open()) return;
         const double peak = *std::max_element(x.begin(), x.end());
         trace << k << ',' << believed << ',' << relative(norm2(double_residual(p, xl, p.b)), norm2(p.b)) << ','
               << forward_error(p, x, reference) << ',' << energy_error(p, x, reference) << ',' << peak << '\n';
     });
-    if (trace.is_open()) {
-        trace.close();
-        if (!trace) throw std::runtime_error("cannot write to " + cl.text("--trace"));
-    }
+    close(trace, "--trace");
+    close(iterates, "--iterates");
 
     std::size_t hot = 0;
     for (std::size_t i = 0; i < p.n(); ++i)

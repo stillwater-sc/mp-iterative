@@ -117,12 +117,15 @@ option(MPITERATIVE_BUILD_TESTS        "Build unit tests"                 ON)
 # build/CI run stays fast. Enable with -DMPITERATIVE_BUILD_BENCHMARKS=ON.
 option(MPITERATIVE_BUILD_BENCHMARKS   "Build measurement benchmarks"     OFF)
 
+if(MPITERATIVE_BUILD_TESTS)
+	enable_testing()   # before the applications, which add tests of their own
+endif()
+
 if(MPITERATIVE_BUILD_APPLICATIONS)
 	add_subdirectory(applications)
 endif()
 
 if(MPITERATIVE_BUILD_TESTS)
-	enable_testing()
 	add_subdirectory(tests)
 endif()
 

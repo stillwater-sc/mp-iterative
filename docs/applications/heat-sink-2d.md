@@ -2,8 +2,7 @@
 
 ![How the solution takes shape](../img/applications/heat_sink_2d.png)
 
-**Solvers:** CG (with steepest descent, Jacobi and SOR as the foils). **Status:** the application runs, with all six of its studies. The
-animation is still to come, tracked in
+**Solvers:** CG (with steepest descent, Jacobi and SOR as the foils). **Status:** the application runs, with six studies and an animation. Tracked in
 [#54](https://github.com/stillwater-sc/mp-iterative/issues/54).
 
 ## What
@@ -40,6 +39,18 @@ Each line ends where the residual reaches 1e-8. The iteration axis is logarithmi
 ## How the solution evolves
 
 Heat enters at the two hot spots and spreads one cell per iteration. At iteration 22 the die is only half warm. The plateau across the copper forms between iterations 22 and 69; after that CG only polishes. The residual *rises* above 1 on the way: CG minimizes the energy norm of the error, not the residual.
+
+<video controls muted playsinline preload="none" width="1280" height="720" style="width: 100%; height: auto" poster="../img/applications/heat_sink_2d_iterates.png" src="../img/applications/heat_sink_2d_iterates.mp4" aria-label="CG on the heat sink in double and in float, side by side: temperature, error in each cell, and error against iteration"></video>
+
+[Every iterate in `double` and in `float`](../img/applications/heat_sink_2d_iterates.mp4) (24 seconds, no sound). Pause it and step through. The first
+100 iterations have a frame each, the rest every second one.
+
+- **Up to about iteration 200 the two runs are the same**, to the eye and on the error curve. The arithmetic does not matter yet; what is missing is
+  information, which CG gathers one iteration at a time.
+- **Then `float` stops**, with an error of 1e-5. What is left is smooth: every cell is a little too cold, the die most and the fin
+  tips least. No picture of the temperature shows it. `double` goes on to 1e-14.
+- **The error does not shrink evenly.** Around iteration 240 it is a patchwork, too warm here and too cold there, with pale lines where it
+  changes sign.
 
 ## Where the numerics get hard
 
@@ -293,6 +304,7 @@ export MTL5_NUM_THREADS=1
 app=./build/applications/krylov/heat_sink_2d/heat_sink_2d
 $app
 $app --type "posit<40,2>" --matvec quire --trace history.csv    # every iterate's residual and errors
+$app --type float --iterates iterates.csv                       # every temperature field
 $app --k-interface 1 --fins 8 --grid 96                         # worse paste, more fins
 $app --study solvers                                            # also: order, contrast, accumulators, cost
 $app --study accumulators --type "posit<40,2>"                  # one type; all of them take minutes
@@ -301,6 +313,7 @@ $app --study precond                                            # half a minute;
 $app --study cost --grid 96 --type "posit<48,2>"                # estimated and measured time
 $app --help
 scripts/plot_convergence.py build/ docs/img/applications/ heat_sink_2d    # the three graphs
+scripts/animate_heat_sink.py build/ docs/img/applications/                # the animation; needs ffmpeg
 ```
 
 The probes compare more types:
