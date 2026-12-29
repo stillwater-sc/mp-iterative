@@ -139,6 +139,24 @@ double adjoint_mismatch(const application_problem& p) {
     return std::abs(a - b) / size;
 }
 
+/// The identity once, a thousandth of it afterwards: GMRES then expects its first step to help, and it does harm.
+struct changing_precond final : any_precond<double> {
+    using vector = mtl::vec::dense_vector<double>;
+    mutable int calls = 0;
+    void solve(vector& z, const vector& r) const override {
+        const double scale = calls++ == 0 ? 1 : 1e-3;
+        for (std::size_t i = 0; i < r.size(); ++i) z(i) = scale * r(i);
+    }
+    void adjoint_solve(vector& z, const vector& r) const override { solve(z, r); }
+};
+
+// GMRES tests its estimate and, at the end of a cycle, the true residual, both in the same iteration.
+void peak_of_a_closing_test() {
+    const auto r = solve_nonsymmetric<double>(double_glazing_2d(8), {krylov_method::gmres, 30, 1e-8, 1}, product<double>, changing_precond{});
+    check(r.residual > 2 && std::abs(r.peak / r.residual - 1) < 1e-9,
+          "the peak includes the true residual at the end of a cycle: " + std::to_string(r.peak) + ", " + std::to_string(r.residual));
+}
+
 void solvers() {
     const auto p = double_glazing_2d(24);
     for (const auto& [method, param] : eight) {
@@ -167,6 +185,7 @@ int main() {
     physics();
     operators();
     solvers();
+    peak_of_a_closing_test();
     std::printf("%s\n", failures == 0 ? "PASS" : "FAILED");
     return failures == 0 ? 0 : 1;
 }

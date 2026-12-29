@@ -21,7 +21,6 @@
 
 #include <sw/mp_iterative/benchmark/application_solver.hpp>
 #include <sw/mp_iterative/benchmark/spd_solvers.hpp>
-#include <sw/mp_iterative/observing_iteration.hpp>
 #include <sw/mp_iterative/split_accumulator.hpp>
 
 namespace sw::mp_iterative::benchmark {
@@ -81,8 +80,33 @@ struct nonsymmetric_options {
     int max_iterations = 5000;
 };
 
+/// Keeps the largest residual norm that finished() was asked about. Unlike
+/// observing_iteration it counts every question: gmres asks twice in the last
+/// iteration of a cycle, about its estimate and then about the true residual.
+template <typename T>
+class peak_iteration : public mtl::itl::basic_iteration<T> {
+    using base = mtl::itl::basic_iteration<T>;
+public:
+    explicit peak_iteration(const base& control) : base(control) {}
+
+    bool finished(T r) {
+        const double seen = static_cast<double>(r);
+        peak_ = std::isfinite(seen) ? std::max(peak_, seen) : std::numeric_limits<double>::infinity();
+        return base::finished(r);
+    }
+    template <mtl::Vector V>
+    bool finished(const V& r) { return finished(T(mtl::two_norm(r))); }
+
+    peak_iteration& operator++() { base::operator++(); return *this; }
+    double peak() const { return peak_; }
+
+private:
+    double peak_ = 0;
+};
+
 struct nonsymmetric_outcome : solve_outcome {
-    /// The largest relative residual norm the solver tested; infinite if one was not finite.
+    /// The largest relative residual norm the solver tested at the end of an iteration
+    /// or a cycle; infinite if one was not finite.
     double peak = 0;
 };
 
@@ -101,10 +125,7 @@ nonsymmetric_outcome solve_nonsymmetric(const application_problem& p, const nons
     for (std::size_t i = 0; i < n; ++i) b(i) = T(p.b[i]);
     const double b_norm = static_cast<double>(mtl::two_norm(b));
     nonsymmetric_outcome out;
-    observing_iteration iter(mtl::itl::basic_iteration<T>(b, o.max_iterations, T(o.rtol)), [&out, b_norm](int, T r) {
-        const double seen = relative(static_cast<double>(r), b_norm);
-        out.peak = std::isfinite(seen) ? std::max(out.peak, seen) : std::numeric_limits<double>::infinity();
-    });
+    peak_iteration<T> iter(mtl::itl::basic_iteration<T>(b, o.max_iterations, T(o.rtol)));
     const auto size = static_cast<std::size_t>(o.param);
     using clock = std::chrono::steady_clock;
     const auto start = clock::now();
@@ -122,6 +143,7 @@ nonsymmetric_outcome solve_nonsymmetric(const application_problem& p, const nons
     out.seconds = std::chrono::duration<double>(clock::now() - start).count();
     out.iterations = iter.iterations();
     out.error_code = iter.error_code();
+    out.peak = relative(iter.peak(), b_norm);
     out.x.resize(n);
     std::vector<long double> xl(n);
     for (std::size_t i = 0; i < n; ++i) xl[i] = out.x[i] = static_cast<double>(x(i));
