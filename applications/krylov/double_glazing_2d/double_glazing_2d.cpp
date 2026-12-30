@@ -14,6 +14,7 @@
 //   restart       GMRES(m) for m = 5 to 100
 //   accumulators  naive or in a quire, separately in A x and in the dots
 //   precond       ILU(0) factored and applied in 8 to 48 bits
+//   flexible      GMRES with the preconditioner on the left, on the right, and flexible
 //   grids         how many bits ILU(0) and the whole solve need as the grid is refined
 //   cost          run time predicted by the cost model, and measured
 #include <algorithm>
@@ -51,13 +52,15 @@ problem    --grid 48            cells per side
            --eps 0.005          diffusion
            --wind 1             speed of the vortex
 solve      --solver gmres       gmres, bicg, cgs, bicgstab, bicgstab_ell, idr_s, qmr, tfqmr
-           --param N            restart of gmres (30), ell of bicgstab_ell (4), s of idr_s (4)
+                                and gmres_right, fgmres (flexible)
+           --param N            restart of these three gmres (30), ell of bicgstab_ell (4), s of idr_s (4)
            --precond ilu0       none, jacobi, ilu0
            --precond-type T     factor and apply the preconditioner in T, inside a solve in
-                                double: also posit<8,2>, posit<12,2>,
+                                double: also posit<6,2>, posit<8,2>, posit<12,2>,
                                 posit<16,2>, posit<20,2>, posit<24,2>, posit<32,2>,
                                 posit<40,2>, posit<48,2>, cfloat<16,5>, cfloat<24,8>,
                                 takum<16>, takum<24>
+           --precond-apply double  apply ILU(0) in double, only factor it in --precond-type
            --type double        double, float, cfloat<40,8>, cfloat<48,11>,
                                 posit<32,2>, posit<40,2>, posit<48,2>, takum<48>
            --matvec naive       naive, fma, quire: how A x is summed
@@ -70,10 +73,10 @@ output     --trace FILE         CSV of about --samples iterations, one solve eac
                                 then the same iterations and their temperatures
            --samples 60
            --study NAME         order, peclet, solvers, restart, accumulators, precond, grids,
-                                cost; --solver, --type, --precond-type and --grid narrow a
-                                study that covers several
-           --repeats 9          runs of each case of accumulators, precond and grids, a
-                                thread each
+                                flexible, cost; --solver, --type, --precond-type and --grid
+                                narrow a study that covers several
+           --repeats 9          runs of each case of accumulators, precond, grids
+                                and flexible, a thread each
 )";
 
 /// Calls f.template operator()<T>() for the type called `name`.
@@ -97,6 +100,7 @@ auto with_precond_type(const std::string& name, F f) {
     using namespace sw::universal;
     if (name == "double") return f.template operator()<double>();
     if (name == "float") return f.template operator()<float>();
+    if (name == "posit<6,2>") return f.template operator()<posit<6, 2>>();
     if (name == "posit<8,2>") return f.template operator()<posit<8, 2>>();
     if (name == "posit<12,2>") return f.template operator()<posit<12, 2>>();
     if (name == "posit<16,2>") return f.template operator()<posit<16, 2>>();
@@ -120,9 +124,11 @@ const std::vector<std::string> all_solvers{"gmres", "bicg", "cgs", "bicgstab", "
 solver_choice solver_from(const std::string& name, int param = 0) {
     const auto with = [&](krylov_method m, int usual) { return solver_choice{m, param == 0 ? usual : param}; };
     if (name == "gmres") return with(krylov_method::gmres, 30);
+    if (name == "gmres_right") return with(krylov_method::gmres_right, 30);
+    if (name == "fgmres") return with(krylov_method::fgmres, 30);
     if (name == "bicgstab_ell") return with(krylov_method::bicgstab_ell, 4);
     if (name == "idr_s") return with(krylov_method::idr_s, 4);
-    if (param != 0) throw std::invalid_argument("--param: only gmres, bicgstab_ell and idr_s have one");
+    if (param != 0) throw std::invalid_argument("--param: only gmres, gmres_right, fgmres, bicgstab_ell and idr_s have one");
     if (name == "bicg") return {krylov_method::bicg, 0};
     if (name == "cgs") return {krylov_method::cgs, 0};
     if (name == "bicgstab") return {krylov_method::bicgstab, 0};
@@ -134,6 +140,7 @@ solver_choice solver_from(const std::string& name, int param = 0) {
 struct solve_options : nonsymmetric_options {
     precond pc = precond::ilu0;
     std::string pc_type{};   ///< of the preconditioner; empty for the type of the solve
+    bool pc_applied_in_double = false;   ///< only ILU(0)'s factors are in pc_type
 };
 
 void choose(solve_options& o, const solver_choice& s) { o.method = s.method; o.param = s.param; }
@@ -145,7 +152,10 @@ template <typename T>
 std::unique_ptr<const any_precond<T>> precond_for(const application_problem& p, const solve_options& o) {
     if (o.pc_type.empty() || o.pc == precond::none) return make_precond<T>(p, o.pc);
     if constexpr (std::is_same_v<T, double>)
-        return with_precond_type(o.pc_type, [&]<typename P>() { return make_precond<T, P>(p, o.pc); });
+        return with_precond_type(o.pc_type, [&]<typename P>() -> std::unique_ptr<const any_precond<T>> {
+            if (o.pc_applied_in_double) return std::make_unique<ilu0_applied_in_double<P>>(p.A);
+            return make_precond<T, P>(p, o.pc);
+        });
     else throw std::invalid_argument("--precond-type needs a solve in double");
 }
 
@@ -323,6 +333,31 @@ void study_precond(const std::vector<application_problem>& problems, solve_optio
     }
 }
 
+// The same GMRES three times: only where the preconditioner stands differs, and what
+// is made of a rounded one. At most --max-iterations.
+void study_flexible(const std::vector<std::size_t>& grids, const double_glazing_params& s, int repeats, solve_options o,
+                    const std::vector<int>& restarts, const std::string& only_precond, const std::string& only_solver) {
+    const auto types = only_precond.empty() ? std::vector<std::string>{"posit<6,2>", "posit<8,2>", "posit<12,2>", "posit<16,2>", "double"}
+                                            : std::vector{only_precond};
+    std::printf("grid,unknowns,restart,precond_type,applied_in,solver,runs,converged,median,median_residual,largest_peak\n");
+    for (const std::size_t m : grids) {
+        const auto problems = variations(m, s, repeats);
+        for (const int restart : restarts)
+            for (const auto& type : types)
+                for (const bool in_double : {false, true}) {
+                    if (in_double && type == "double") continue;
+                    for (const auto& name : study_solvers(only_solver, {"gmres", "gmres_right", "fgmres"})) {
+                        choose(o, solver_from(name, restart));
+                        o.pc_type = type;
+                        o.pc_applied_in_double = in_double;
+                        std::printf("%zu,%zu,%d,\"%s\",\"%s\",%s,", m, problems[0].n(), restart, type.c_str(),
+                                    in_double ? "double" : type.c_str(), name.c_str());
+                        print_repeated(problems, o, "double", "naive", "naive");
+                    }
+                }
+    }
+}
+
 // First ILU(0) in fewer bits inside a solve in double, then the whole solve in the
 // type. At most 5 times the iterations of double throughout.
 void study_grids(const std::vector<std::size_t>& grids, const double_glazing_params& s, int repeats, solve_options o,
@@ -400,9 +435,9 @@ void write_samples(output_files& out, const application_problem& p, solve_option
     }
     o.rtol = 1e-30;
     // A solve holds the vectors that --param counts, in three sets for idr_s and two
-    // for bicgstab_ell, and matrix, factors and work vectors that are fewer than 30
+    // for bicgstab_ell and fgmres, and matrix, factors and work vectors that are fewer than 30
     // more, of 16 bytes an entry at most.
-    const std::size_t sets = o.method == krylov_method::idr_s ? 3 : o.method == krylov_method::bicgstab_ell ? 2 : 1;
+    const std::size_t sets = o.method == krylov_method::idr_s ? 3 : o.method == krylov_method::bicgstab_ell || o.method == krylov_method::fgmres ? 2 : 1;
     const std::size_t each = 16 * p.n() * (sets * static_cast<std::size_t>(o.param) + 30);
     const std::size_t threads = std::clamp<std::size_t>(std::thread::hardware_concurrency() / 2, 1, std::max<std::size_t>(1, 2'000'000'000 / each));
     for (std::size_t first = 0; first < stops.size(); first += threads) {
@@ -429,7 +464,7 @@ int main(int argc, char* argv[]) try {
     }
     const options cl(argc, argv, {
         {"--grid", ""}, {"--eps", "0.005"}, {"--wind", "1"}, {"--solver", ""}, {"--param", ""}, {"--precond", "ilu0"},
-        {"--precond-type", ""}, {"--type", ""}, {"--matvec", "naive"}, {"--dot", "naive"}, {"--rtol", "1e-8"},
+        {"--precond-type", ""}, {"--precond-apply", ""}, {"--type", ""}, {"--matvec", "naive"}, {"--dot", "naive"}, {"--rtol", "1e-8"},
         {"--max-iterations", "5000"}, {"--trace", ""}, {"--iterates", ""}, {"--samples", "60"}, {"--repeats", "9"}, {"--study", ""}});
     const double_glazing_params s{.eps = cl.number("--eps"), .wind = cl.number("--wind")};
     const auto m = static_cast<std::size_t>(cl.count("--grid", 2048, "48"));
@@ -457,6 +492,17 @@ int main(int argc, char* argv[]) try {
     if (study == "precond") {
         if (o.pc == precond::none) throw std::invalid_argument("the precond study needs a preconditioner");
         return study_precond(variations(m, s, repeats), o, pc_type, only_solver), 0;
+    }
+    const std::string& pc_apply = cl.text("--precond-apply");
+    if (!pc_apply.empty() && (pc_apply != "double" || !study.empty() || pc_type.empty() || o.pc != precond::ilu0))
+        throw std::invalid_argument("--precond-apply: only double, for a single solve with ilu0 in a --precond-type");
+    o.pc_applied_in_double = !pc_apply.empty();
+    if (study == "flexible") {
+        if (o.pc != precond::ilu0) throw std::invalid_argument("the flexible study needs ilu0");
+        if (!only_solver.empty() && !is_gmres(o.method)) throw std::invalid_argument("the flexible study is of gmres, gmres_right and fgmres");
+        const auto grids = cl.text("--grid").empty() ? std::vector<std::size_t>{24, 48, 96} : std::vector{m};
+        const auto restarts = cl.text("--param").empty() ? std::vector{30, 100} : std::vector{o.param};
+        return study_flexible(grids, s, repeats, o, restarts, pc_type, only_solver), 0;
     }
     if (study == "grids") {
         if (o.pc == precond::none) throw std::invalid_argument("the grids study needs a preconditioner");

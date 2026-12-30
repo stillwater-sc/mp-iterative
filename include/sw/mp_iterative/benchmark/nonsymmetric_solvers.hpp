@@ -1,10 +1,10 @@
 #pragma once
-// mp-iterative benchmarking -- the eight Krylov solvers for nonsymmetric systems.
+// mp-iterative benchmarking -- the Krylov solvers for nonsymmetric systems.
 //
 // solve_nonsymmetric<T, DotAcc>(p, options, matvec, M) gives what
 // solve_application gives, with the accumulator of A x and the precision of the
 // preconditioner chosen at run time. As template parameters they would multiply:
-// eight solvers for each type, two accumulators and a preconditioner type are
+// ten solvers for each type, two accumulators and a preconditioner type are
 // hundreds of instantiations, and minutes of compiling.
 
 #include <algorithm>
@@ -73,9 +73,67 @@ std::unique_ptr<const any_precond<T>> make_precond(const application_problem& p,
     return std::make_unique<holder>(p, kind, A);
 }
 
+/// ILU(0) factored in F, and applied in double. It rounds the factors as
+/// make_precond<double, F> does and nothing after that, so it is a linear operator.
+template <typename F>
+class ilu0_applied_in_double final : public any_precond<double> {
+public:
+    using vector = mtl::vec::dense_vector<double>;
+
+    /// Throws std::runtime_error at a zero pivot.
+    explicit ilu0_applied_in_double(const assembly& A) : diagonal_(A.num_rows()) {
+        std::vector<F> f;
+        for (std::size_t i = 0; i < A.num_rows(); ++i) {
+            const std::size_t first = columns_.size();
+            for (const auto& [j, a] : A.row(i)) {
+                if (j == i) diagonal_[i] = columns_.size();
+                columns_.push_back(j);
+                f.push_back(F(a));
+            }
+            // Subtract multiples of the rows k < i, at the entries that are there.
+            for (std::size_t p = first; columns_[p] < i; ++p) {
+                const std::size_t k = columns_[p];
+                f[p] /= f[diagonal_[k]];
+                for (std::size_t q = diagonal_[k] + 1, t = p + 1; q < starts_[k + 1]; ++q) {
+                    while (t < columns_.size() && columns_[t] < columns_[q]) ++t;
+                    if (t < columns_.size() && columns_[t] == columns_[q]) f[t] -= f[p] * f[q];
+                }
+            }
+            if (f[diagonal_[i]] == F(0)) throw std::runtime_error("ilu0: zero pivot");
+            starts_.push_back(columns_.size());
+        }
+        for (const F& v : f) values_.push_back(static_cast<double>(v));
+    }
+    void solve(vector& z, const vector& r) const override {
+        for (std::size_t i = 0; i < diagonal_.size(); ++i) {
+            double s = 0;
+            for (std::size_t k = starts_[i]; k < diagonal_[i]; ++k) s += values_[k] * z(columns_[k]);
+            z(i) = r(i) - s;
+        }
+        for (std::size_t i = diagonal_.size(); i-- > 0;) {
+            double s = 0;
+            for (std::size_t k = diagonal_[i] + 1; k < starts_[i + 1]; ++k) s += values_[k] * z(columns_[k]);
+            z(i) = (z(i) - s) / values_[diagonal_[i]];
+        }
+    }
+    void adjoint_solve(vector& z, const vector& r) const override {
+        for (std::size_t i = 0; i < diagonal_.size(); ++i) z(i) = r(i);
+        for (std::size_t i = 0; i < diagonal_.size(); ++i) {
+            z(i) /= values_[diagonal_[i]];
+            for (std::size_t k = diagonal_[i] + 1; k < starts_[i + 1]; ++k) z(columns_[k]) -= values_[k] * z(i);
+        }
+        for (std::size_t i = diagonal_.size(); i-- > 0;)
+            for (std::size_t k = starts_[i]; k < diagonal_[i]; ++k) z(columns_[k]) -= values_[k] * z(i);
+    }
+
+private:
+    std::vector<std::size_t> starts_{0}, columns_, diagonal_;   // L without its diagonal of ones, and U, in one
+    std::vector<double> values_;
+};
+
 struct nonsymmetric_options {
     krylov_method method = krylov_method::gmres;
-    int param = 30;   ///< restart of gmres, ell of bicgstab_ell, s of idr_s
+    int param = 30;   ///< restart of the gmres family, ell of bicgstab_ell, s of idr_s
     double rtol = 1e-8;
     int max_iterations = 5000;
 };
@@ -131,6 +189,8 @@ nonsymmetric_outcome solve_nonsymmetric(const application_problem& p, const nons
     const auto start = clock::now();
     switch (o.method) {
         case krylov_method::gmres:        mtl::itl::gmres<DotAcc>(op, x, b, M, iter, o.param); break;
+        case krylov_method::gmres_right:  gmres_right<DotAcc>(op, x, b, M, iter, o.param); break;
+        case krylov_method::fgmres:       flexible_gmres<DotAcc>(op, x, b, M, iter, o.param); break;
         case krylov_method::bicg:         mtl::itl::bicg<DotAcc>(op, x, b, M, iter); break;
         case krylov_method::cgs:          mtl::itl::cgs<DotAcc>(op, x, b, M, iter); break;
         case krylov_method::bicgstab:     mtl::itl::bicgstab<DotAcc>(op, x, b, M, iter); break;

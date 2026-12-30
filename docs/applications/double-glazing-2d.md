@@ -2,7 +2,7 @@
 
 ![How the solution takes shape](../img/applications/double_glazing_2d.png)
 
-**Solvers:** GMRES(m), BiCG, CGS, BiCGSTAB, BiCGSTAB(ell), IDR(s), QMR, TFQMR. **Status:** application with its test cases and an animation. Tracked in
+**Solvers:** GMRES(m), flexible GMRES, BiCG, CGS, BiCGSTAB, BiCGSTAB(ell), IDR(s), QMR, TFQMR. **Status:** application with its test cases and an animation. Tracked in
 [#55](https://github.com/stillwater-sc/mp-iterative/issues/55).
 
 ## What
@@ -162,6 +162,69 @@ tolerance on all four grids and 32 on none. GMRES(30) behaves the same up to 96�
 For hardware this splits the design: the width of the vector unit follows from the tolerance, that of the triangular solve from the size of
 the problem. A fixed 16-bit triangular solver suits small grids, or blocks of a large one.
 
+### Flexible GMRES forgives a rounded solve, but not rounded factors
+
+ILU(0) in few bits is wrong in two ways. Its factors are rounded once, which makes another preconditioner, but a fixed and linear one. Each
+triangular solve rounds again, and that is not a linear operator at all: what it does to a sum is not the sum of what it does to the terms.
+
+GMRES builds its solution as $M^{-1}(Vy)$ and relies on just that. Flexible GMRES keeps the vectors $Z=M^{-1}V$ that it really
+computed with, and takes $Zy$. The page's other GMRES is MTL5's, with $M$ on the left. The flexible form needs it on the right, so the fair
+comparison is with GMRES on the right, which differs from it in this one line.
+
+Iterations to $10^{-8}$ with a restart of 100, medians of five runs, one on 192². "No" means not within 20,000. In the column "factors only" ILU(0) is
+computed in the type and applied in double, with GMRES on the right.
+
+| cells | ILU(0) in | GMRES, left | GMRES, right | flexible | factors only |
+|---|---|---|---|---|---|
+| 24² | `posit<6,2>` | no | 859 | 47 | 36 |
+| 24² | `posit<8,2>` | 554 | 206 | 34 | 31 |
+| 24² | `posit<12,2>` | 92 | 81 | 27 | 27 |
+| 24² | `double` | 27 | 27 | 27 | |
+| 48² | `posit<6,2>` | no | 1,772 | 164 | 92 |
+| 48² | `posit<8,2>` | 1,566 | 446 | 78 | 72 |
+| 48² | `posit<12,2>` | 214 | 166 | 58 | 57 |
+| 48² | `double` | 58 | 58 | 58 | |
+| 96² | `posit<6,2>` | no | no | no | 3,262 |
+| 96² | `posit<8,2>` | 2,654 | 1,086 | 498 | 589 |
+| 96² | `posit<12,2>` | 501 | 410 | 338 | 299 |
+| 96² | `double` | 302 | 295 | 295 | |
+| 192² | `posit<8,2>` | 17,681 | 8,932 | 7,684 | 6,271 |
+| 192² | `posit<12,2>` | 2,701 | 2,010 | 1,913 | 1,912 |
+| 192² | `double` | 2,386 | 1,961 | 1,961 | |
+
+- **On small grids the rounded solves are the whole trouble.** Up to 48² the 8-bit *factors* cost at most a quarter more iterations. It is
+  applying them in 8 bits that costs GMRES a factor of 8 to 27, and flexible GMRES gets nearly all of it back. With 12 bits it is as fast as in double.
+- **On large grids it is the factors.** On 192² the 8-bit factors alone triple the iterations, and no form of GMRES can repair a worse preconditioner.
+  With 12 bits they still cost nothing there.
+- **It goes below 8 bits, on small grids.** 6 bits converge up to 48².
+- **A long cycle is what makes it pay.** With a restart of 30 the flexible form takes 2,909 iterations on 96² in 8 bits, against 3,347 on the right and 5,016
+  on the left: the restarts have become the larger loss.
+- **The price is a second basis, but a narrow one.** Stored in double, $Z$ doubles the memory. For the same memory a restart of 50 takes
+  1,254 iterations on 96² in 8 bits, more than the 1,086 of GMRES(100) on the right. But each $Z_j$ comes out of the 8-bit solve, so it *is*
+  8-bit numbers times one power of two. Kept that way it adds an eighth to the memory, not all of it again. A test checks that they fit; the
+  prototype still stores them in double.
+
+### Every solver takes 8-bit factors, if it applies them in double
+
+What GMRES needs the flexible form for, the others can have too, by not rounding in the triangular solves. Iterations on 48² cells with
+ILU(0) factored in 8 or 6 bits and applied in double (`--precond-apply double`), one run each:
+
+| solver | all in double | 8-bit factors | 6-bit factors | bits it needs to apply them as well |
+|---|---|---|---|---|
+| GMRES(30) | 150 | 203 | 433 | 8 |
+| BiCG | 70 | 75 | 102 | 40 |
+| CGS | 56 | 66 | 123 | 32 |
+| BiCGSTAB | 45 | 54 | 69 | 16 |
+| BiCGSTAB(4) | 10 | 14 | 17 | 20 |
+| IDR(4) | 66 | 86 | 104 | 12 |
+| QMR | 69 | 75 | 101 | 48 |
+| TFQMR | 61 | 64 | 123 | 32 |
+
+- **This confirms why BiCG and QMR are so demanding.** They do not need accurate factors. They need the solves with $M$ and $M^T$ to be exact
+  transposes, and 8-bit factors in double arithmetic are.
+- **It is the heat sink's result again**: [store in 8 bits](heat-sink-2d.md), compute in more. The memory traffic of the factors falls by a factor of eight,
+  and only the arithmetic unit stays wide. On 96² IDR(4) takes 249 iterations that way, against 174, where 8 bits throughout fail.
+
 ### An exact accumulator helps BiCG and CGS a little
 
 The epic expected exact dot products to rescue the methods whose scalars come close to zero. One run each cannot tell: change the last digits
@@ -243,8 +306,10 @@ app=./build/applications/krylov/double_glazing_2d/double_glazing_2d
 $app --help
 $app --solver bicgstab --type "posit<40,2>" --dot quire
 $app --solver gmres --precond-type "posit<12,2>" --trace trace.csv --max-iterations 200
-$app --study solvers --max-iterations 3000   # also order, peclet, restart, accumulators, precond, grids, cost
+$app --study solvers --max-iterations 3000   # also order, peclet, restart, accumulators, precond, grids, flexible, cost
 $app --study grids --grid 192 --solver idr_s --repeats 5   # some minutes
+$app --study flexible --param 100 --repeats 5 --max-iterations 20000   # some minutes
+$app --solver fgmres --param 100 --precond-type "posit<8,2>"
 scripts/plot_double_glazing.py build/ docs/img/applications/
 scripts/animate_iterates.py build/ docs/img/applications/ double_glazing_2d   # the animation; needs ffmpeg
 ```
@@ -264,8 +329,8 @@ scripts/plot_convergence.py build/ docs/img/applications/ double_glazing_2d
 ## Questions to explore
 
 - **Central differences** instead of upwind: less diffusion, wiggles, and a matrix that is much further from triangular.
-- **Flexible GMRES**: does it let ILU(0) go below 8 bits, and make 8 bits predictable?
-- **Factor or apply?** Is it the rounded factors that a finer grid does not forgive, or the rounded triangular solves?
+- **Better factors, same 8 bits**: factor in double and round the result once, or scale the matrix first. Do 8 bits then hold on 192²?
+- **A flexible IDR(s)**: IDR(4) needs far fewer iterations than GMRES on large grids. Can it be taught the same trick?
 - **Why does BiCG prefer `cfloat<40,8>` to `posit<40,2>`?** Follow the sizes of its scalars.
 - **Residual replacement** in CGS: does it win back what the peaks cost?
 

@@ -35,6 +35,7 @@
 #include <mtl/operation/trans.hpp>
 
 #include <sw/mp_iterative/benchmark/application_problems.hpp>
+#include <sw/mp_iterative/flexible_gmres.hpp>
 #include <sw/mp_iterative/observing_iteration.hpp>
 
 namespace sw::mp_iterative::benchmark {
@@ -217,6 +218,8 @@ solve_outcome solve_application(const application_problem& p, krylov_method meth
             case krylov_method::cg:           mtl::itl::cg<Accumulator>(op, x, b, M, iter); break;
             case krylov_method::minres:       mtl::itl::minres<Accumulator>(op, x, b, M, iter); break;
             case krylov_method::gmres:        mtl::itl::gmres<Accumulator>(op, x, b, M, iter, param); break;
+            case krylov_method::gmres_right:  gmres_right<Accumulator>(op, x, b, M, iter, param); break;
+            case krylov_method::fgmres:       flexible_gmres<Accumulator>(op, x, b, M, iter, param); break;
             case krylov_method::bicg:         mtl::itl::bicg<Accumulator>(op, x, b, M, iter); break;
             case krylov_method::cgs:          mtl::itl::cgs<Accumulator>(op, x, b, M, iter); break;
             case krylov_method::bicgstab:     mtl::itl::bicgstab<Accumulator>(op, x, b, M, iter); break;

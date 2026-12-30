@@ -27,13 +27,20 @@
 
 namespace sw::mp_iterative::benchmark {
 
-enum class krylov_method { cg, minres, gmres, bicg, cgs, bicgstab, bicgstab_ell, idr_s, qmr, tfqmr };
+/// gmres has its preconditioner on the left. gmres_right and fgmres are those of flexible_gmres.hpp.
+enum class krylov_method { cg, minres, gmres, gmres_right, fgmres, bicg, cgs, bicgstab, bicgstab_ell, idr_s, qmr, tfqmr };
+
+inline bool is_gmres(krylov_method m) {
+    return m == krylov_method::gmres || m == krylov_method::gmres_right || m == krylov_method::fgmres;
+}
 
 inline const char* krylov_name(krylov_method m) {
     switch (m) {
         case krylov_method::cg:           return "cg";
         case krylov_method::minres:       return "minres";
         case krylov_method::gmres:        return "gmres";
+        case krylov_method::gmres_right:  return "gmres_right";
+        case krylov_method::fgmres:       return "fgmres";
         case krylov_method::bicg:         return "bicg";
         case krylov_method::cgs:          return "cgs";
         case krylov_method::bicgstab:     return "bicgstab";
@@ -63,7 +70,7 @@ struct krylov_kernels {
 /// of BiCGSTAB(ell) is a whole cycle of 2 ell products with A.
 inline krylov_kernels kernels_per_iteration(krylov_method m, int param = 0) {
     const double p = param;
-    const bool needs_param = m == krylov_method::gmres || m == krylov_method::bicgstab_ell || m == krylov_method::idr_s;
+    const bool needs_param = is_gmres(m) || m == krylov_method::bicgstab_ell || m == krylov_method::idr_s;
     if (needs_param && param < 1)
         throw std::invalid_argument(std::string(krylov_name(m)) + ": param must be at least 1");
     switch (m) {
@@ -78,6 +85,12 @@ inline krylov_kernels kernels_per_iteration(krylov_method m, int param = 0) {
         case krylov_method::gmres:
             return {1 + 1 / p, 1 + 1 / p, (p + 1) / 2,
                     (p + 1) / 2 + 2 + 4 / p, (p + 1) / 2 + 2 + 3 / p, 1 + 1 / p};
+        case krylov_method::gmres_right:
+            return {1 + 1 / p, 1 + 1 / p, (p + 1) / 2,
+                    (p + 1) / 2 + 2 + 3 / p, (p + 1) / 2 + 2 + 1 / p, 1 + 1 / p};
+        case krylov_method::fgmres:
+            return {1 + 1 / p, 1,         (p + 1) / 2,
+                    (p + 1) / 2 + 2 + 2 / p, (p + 1) / 2 + 2 + 1 / p, 1 + 1 / p};
         case krylov_method::bicgstab_ell: {
             const double v = p * (p + 1) + p * (p - 1) / 2 + 5 * p + 1;
             return {2 * p, 2 * p, 4 * p + p * (p - 1) / 2, v, v, 0};
