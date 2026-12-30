@@ -60,10 +60,6 @@ jobs:
         working-directory: build
         run: ctest -C ${{env.BUILD_TYPE}} --output-on-failure
 
-      - name: Describe the machine (temporary)
-        if: failure()
-        run: (lscpu; dpkg -l | grep -E 'g\+\+|libc6 |binutils'; md5sum build/tests/krylov/test_double_glazing_2d) > build/lscpu.txt
-
       - name: Rerun failed tests
         if: failure()
         working-directory: build
@@ -77,5 +73,3 @@ jobs:
           path: |
             build/Testing
             build/CMakeCache.txt
-            build/tests/krylov/test_double_glazing_2d
-            build/lscpu.txt

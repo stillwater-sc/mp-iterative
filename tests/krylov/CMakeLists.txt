@@ -40,4 +40,9 @@ mpiterative_add_test(test_heat_sink_2d)
 
 # The double glazing application (epic #55): the problem, the eight nonsymmetric
 # solvers chosen at run time, and preconditioners in low precision.
+# It compares two instantiations of each solver bit for bit. Where the compiler
+# targets FMA it may fuse a * b + c in one and not in the other.
 mpiterative_add_test(test_double_glazing_2d)
+if(NOT MSVC)
+	target_compile_options(test_double_glazing_2d PRIVATE -ffp-contract=off)
+endif()
