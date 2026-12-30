@@ -15,7 +15,7 @@ Format follows [Conventional Commits](https://www.conventionalcommits.org/).
   192². At that size `posit<48,2>` and `takum<48>` still reach 1e-8 and `cfloat<48,11>` does not.
 - Its sixth study, `--study precond`: IC(0) with the factor stored in one precision and applied in another
   (`benchmark/stored_ic0.hpp`). Storing takes 8 bits, applying 24 to 32.
-- `scripts/animate_heat_sink.py`: every iterate in double and in float side by side, with the error field, as a video. `--iterates` writes
+- `scripts/animate_iterates.py`: every iterate in double and in float side by side, with the error field, as a video. `--iterates` writes
   the fields.
 - `scripts/plot_convergence.py`: graphs of error and residual against iteration, for the heat sink's solvers and, for all ten
   applications, in five number types.
@@ -29,6 +29,9 @@ Format follows [Conventional Commits](https://www.conventionalcommits.org/).
 - `applications/krylov/double_glazing_2d`: eight solvers for a nonsymmetric system, with diffusion, wind, number type, accumulators and
   the precision of ILU(0) on the command line, a trace, and seven studies.
 - Its `--study precond`: GMRES takes ILU(0) in 8 bits, IDR(4) in 12, BiCG and QMR need 40 to 48. Drawn by `scripts/plot_double_glazing.py`.
+- Its iterates as a video, GMRES with ILU(0) in double and in `posit<8,2>` side by side. `--iterates` writes the fields. The samples of a trace
+  are solved in parallel.
+- `benchmark/output_files.hpp`: the trace and iterates files, shared with the heat sink.
 - `benchmark/nonsymmetric_solvers.hpp`: the eight solvers with the accumulator of A x and the preconditioner's type chosen at run time.
 - `benchmark/command_line.hpp` and `benchmark/accumulator_choice.hpp`: shared by the applications. `accumulating_operator` has a transpose.
 

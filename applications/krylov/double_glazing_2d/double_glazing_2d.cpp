@@ -20,12 +20,12 @@
 #include <cstdint>
 #include <cstdio>
 #include <exception>
-#include <fstream>
 #include <future>
 #include <limits>
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -34,6 +34,7 @@
 #include <sw/mp_iterative/benchmark/calibration.hpp>
 #include <sw/mp_iterative/benchmark/command_line.hpp>
 #include <sw/mp_iterative/benchmark/nonsymmetric_solvers.hpp>
+#include <sw/mp_iterative/benchmark/output_files.hpp>
 #include <universal/number/cfloat/cfloat.hpp>
 #include <universal/number/posit/posit.hpp>
 #include <universal/number/takum/takum.hpp>
@@ -64,6 +65,8 @@ solve      --solver gmres       gmres, bicg, cgs, bicgstab, bicgstab_ell, idr_s,
            --max-iterations 5000
 output     --trace FILE         CSV of about --samples iterations, one solve each
                                 without a tolerance, up to --max-iterations
+           --iterates FILE      CSV without a header: -1 and the reference solution,
+                                then the same iterations and their temperatures
            --samples 60
            --study NAME         order, peclet, solvers, restart, accumulators, precond, cost;
                                 --solver, --type, --precond-type and --grid narrow a study
@@ -344,25 +347,38 @@ void study_cost(const std::vector<std::size_t>& grids, const double_glazing_para
 }
 
 // Most of the solvers do not hold their iterate in x, or not between restarts, so
-// each sample is a solve of its own, stopped at that iteration.
-void write_trace(const std::string& file, const application_problem& p, solve_options o, const std::string& type,
-                 const std::string& matvec, const std::string& dot, int samples, const std::vector<double>& reference) {
-    std::ofstream out(file);
-    if (!out) throw std::runtime_error("cannot write to " + file);
-    out << "iteration,products,true_residual,forward_error\n0,0,1," << forward_error(p, std::vector<double>(p.n(), 0.0), reference) << '\n';
-    const int last = o.max_iterations;
-    o.rtol = 1e-30;
-    int previous = 0;
+// each sample is a solve of its own, stopped at that iteration. Half the hardware
+// threads solve, a sample each.
+void write_samples(output_files& out, const application_problem& p, solve_options o, const std::string& type,
+                   const std::string& matvec, const std::string& dot, int samples, const std::vector<double>& reference) {
+    const auto write = [&](int k, double residual, const std::vector<double>& x) {
+        if (out.trace.is_open()) out.trace << k << ',' << products(o, k) << ',' << residual << ',' << forward_error(p, x, reference) << '\n';
+        out.iterate(k, x);
+    };
+    if (out.trace.is_open()) out.trace << "iteration,products,true_residual,forward_error\n";
+    out.iterate(-1, reference);
+    write(0, 1, std::vector<double>(p.n(), 0.0));
+
+    std::vector<int> stops;
     for (int i = 1; i <= samples; ++i) {
-        o.max_iterations = static_cast<int>(std::lround(static_cast<double>(last) * i / samples));
-        if (o.max_iterations == previous) continue;
-        previous = o.max_iterations;
-        const auto r = solve(p, o, type, matvec, dot);
-        out << r.iterations << ',' << products(o, r.iterations) << ',' << r.residual << ',' << forward_error(p, r.x, reference) << '\n';
-        if (r.iterations < o.max_iterations) break;   // broke down
+        const int k = static_cast<int>(std::lround(static_cast<double>(o.max_iterations) * i / samples));
+        if (k > (stops.empty() ? 0 : stops.back())) stops.push_back(k);
     }
-    out.close();
-    if (!out) throw std::runtime_error("cannot write to " + file);
+    o.rtol = 1e-30;
+    const std::size_t threads = std::max(1u, std::thread::hardware_concurrency() / 2);
+    for (std::size_t first = 0; first < stops.size(); first += threads) {
+        std::vector<std::future<nonsymmetric_outcome>> runs;
+        for (std::size_t i = first; i < std::min(first + threads, stops.size()); ++i)
+            runs.push_back(std::async(std::launch::async, [&, limited = o, k = stops[i]]() mutable {
+                limited.max_iterations = k;
+                return solve(p, limited, type, matvec, dot);
+            }));
+        for (std::size_t i = 0; i < runs.size(); ++i) {
+            const auto r = runs[i].get();
+            write(r.iterations, r.residual, r.x);
+            if (r.iterations < stops[first + i]) return;   // broke down
+        }
+    }
 }
 
 } // namespace
@@ -375,7 +391,7 @@ int main(int argc, char* argv[]) try {
     const options cl(argc, argv, {
         {"--grid", ""}, {"--eps", "0.005"}, {"--wind", "1"}, {"--solver", ""}, {"--param", ""}, {"--precond", "ilu0"},
         {"--precond-type", ""}, {"--type", ""}, {"--matvec", "naive"}, {"--dot", "naive"}, {"--rtol", "1e-8"},
-        {"--max-iterations", "5000"}, {"--trace", ""}, {"--samples", "60"}, {"--repeats", "9"}, {"--study", ""}});
+        {"--max-iterations", "5000"}, {"--trace", ""}, {"--iterates", ""}, {"--samples", "60"}, {"--repeats", "9"}, {"--study", ""}});
     const double_glazing_params s{.eps = cl.number("--eps"), .wind = cl.number("--wind")};
     const auto m = static_cast<std::size_t>(cl.count("--grid", 2048, "48"));
 
@@ -418,9 +434,12 @@ int main(int argc, char* argv[]) try {
     if (!pc_type.empty() && (type != "double" || o.pc == precond::none))
         throw std::invalid_argument("--precond-type needs a preconditioner and a solve in double");
     o.pc_type = pc_type;
+    const int samples = cl.count("--samples", 100000);
+    output_files out(cl);
     const auto r = solve(p, o, type, matvec, dot);
     const auto reference = reference_solution(p);
-    if (!cl.text("--trace").empty()) write_trace(cl.text("--trace"), p, o, type, matvec, dot, cl.count("--samples", 100000), reference);
+    if (out.any()) write_samples(out, p, o, type, matvec, dot, samples, reference);
+    out.close();
 
     double mean = 0;
     for (const double v : r.x) mean += v / static_cast<double>(p.n());

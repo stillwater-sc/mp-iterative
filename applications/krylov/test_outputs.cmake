@@ -1,4 +1,4 @@
-# cmake -DAPP=<heat_sink_2d> -DDIR=<scratch directory> -P test_outputs.cmake
+# cmake -DAPP=<application> -DDIR=<scratch directory> -P test_outputs.cmake
 # One file for both outputs is refused, by any name, and an existing one is kept.
 file(REMOVE_RECURSE "${DIR}")
 file(MAKE_DIRECTORY "${DIR}")
@@ -19,7 +19,7 @@ if(NOT content STREQUAL "keep me")
 	message(FATAL_ERROR "the refused command changed the existing file")
 endif()
 
-execute_process(COMMAND "${APP}" --grid 4 --trace trace.csv --iterates iterates.csv
+execute_process(COMMAND "${APP}" --grid 4 --max-iterations 40 --trace trace.csv --iterates iterates.csv
 	WORKING_DIRECTORY "${DIR}" RESULT_VARIABLE result OUTPUT_QUIET)
 file(STRINGS "${DIR}/trace.csv" trace)
 file(STRINGS "${DIR}/iterates.csv" iterates)
