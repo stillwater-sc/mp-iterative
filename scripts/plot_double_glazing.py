@@ -56,7 +56,7 @@ def draw_grids(app, out):
         for b, color in zip(bits, BLUES(np.linspace(0.25, 1, len(bits)))):
             y = [ratio[g, solver, b] for g in grids]
             ax.plot(grids, y, color=color, linewidth=2, marker="o", markersize=7, markeredgecolor="white", markeredgewidth=1.5, label=f"{b} bits")
-            last = max(i for i, v in enumerate(y) if not np.isnan(v))
+            last = max((i for i, v in enumerate(y) if not np.isnan(v)), default=len(grids))   # none: nothing to mark
             if last < len(grids) - 1:
                 ax.annotate("then fails", (grids[last], y[last]), xytext=(6, 6), textcoords="offset points", fontsize=9, color=MUTED)
         ax.set_xscale("log", base=2)

@@ -141,9 +141,10 @@ five runs; one for GMRES on 192² and for each number on 384².
   there, against 491 for IDR(4). Our reading, not tested: the restarts already cost so much that rounding adds little.
 - **Tolerance is not speed.** On 192², IDR(4) with ILU(0) in 16 bits takes 1,968 iterations, four times its best, and still a third of
   the 5,819 that GMRES(30) takes with the same preconditioner.
-- **8 bits were lucky on 48².** GMRES(30) needs 978 iterations instead of 27 on 24² cells, 567 instead of 150 on 48², and 4,532 instead of 661
+- **8 bits were lucky on 48².** Without the limit of five times, in single solves with `--precond-type "posit<8,2>" --max-iterations 40000`,
+  GMRES(30) needs 978 iterations instead of 27 on 24² cells, 567 instead of 150 on 48², and 4,532 instead of 661
   on 96². It gets there on every grid, at a price that is hard to predict. IDR(4) and BiCGSTAB fail in 8 bits
-  on all of them.
+  on all four, within the limit.
 
 The whole solve in one type, preconditioner included, is another matter. Iterations relative to double's, medians of five runs:
 
