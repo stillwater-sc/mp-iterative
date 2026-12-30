@@ -351,7 +351,10 @@ void study_cost(const std::vector<std::size_t>& grids, const double_glazing_para
 // threads solve, a sample each.
 void write_samples(output_files& out, const application_problem& p, solve_options o, const std::string& type,
                    const std::string& matvec, const std::string& dot, int samples, const std::vector<double>& reference) {
+    int written = -1;
     const auto write = [&](int k, double residual, const std::vector<double>& x) {
+        if (k <= written) return;   // a solve that broke down where the one before it was stopped
+        written = k;
         if (out.trace.is_open()) out.trace << k << ',' << products(o, k) << ',' << residual << ',' << forward_error(p, x, reference) << '\n';
         out.iterate(k, x);
     };
@@ -435,9 +438,9 @@ int main(int argc, char* argv[]) try {
         throw std::invalid_argument("--precond-type needs a preconditioner and a solve in double");
     o.pc_type = pc_type;
     const int samples = cl.count("--samples", 100000);
-    output_files out(cl);
     const auto r = solve(p, o, type, matvec, dot);
     const auto reference = reference_solution(p);
+    output_files out(cl);   // after the solve, which refuses unknown types: a refused command keeps the files
     if (out.any()) write_samples(out, p, o, type, matvec, dot, samples, reference);
     out.close();
 

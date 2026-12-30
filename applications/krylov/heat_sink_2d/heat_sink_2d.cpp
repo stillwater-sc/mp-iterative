@@ -397,6 +397,10 @@ int main(int argc, char* argv[]) try {
         o.own_precond = make_ic0(factor_ic0(p.A, scaled.value_or(true)), store.empty() ? "double" : store, work.empty() ? "double" : work);
     }
 
+    // Refuse an unknown type or accumulator before a file that is there is overwritten.
+    with_type(type, [&]<typename T>() {
+        for (const auto& name : {matvec, dot}) with_accumulator<T>(name, []<typename>() {});
+    });
     const auto reference = reference_solution(p);
     output_files out(cl);
     out.iterate(-1, reference);
