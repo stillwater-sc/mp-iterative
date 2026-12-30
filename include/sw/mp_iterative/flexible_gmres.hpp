@@ -92,20 +92,18 @@ int right_gmres(const LinearOp& A, mtl::vec::dense_vector<Value>& x, const mtl::
             for (std::size_t j = i + 1; j < used; ++j) y(i) -= H(i, j) * y(j);
             y(i) /= H(i, i);
         }
-        if constexpr (Flexible) {
-            for (std::size_t j = 0; j < used; ++j)
-                for (std::size_t i = 0; i < n; ++i) x(i) += y(j) * Z[j](i);
-        } else {
-            for (std::size_t i = 0; i < n; ++i) w(i) = Value(0);
-            for (std::size_t j = 0; j < used; ++j)
-                for (std::size_t i = 0; i < n; ++i) w(i) += y(j) * V[j](i);
-            M.solve(Z[0], w);
-            if (!(mtl::two_norm(Z[0]) <= std::numeric_limits<Value>::max())) {
-                iter.fail(6, "gmres: M^-1 (V y) is not finite");
-                return iter;
-            }
-            for (std::size_t i = 0; i < n; ++i) x(i) += Z[0](i);
+        const auto& basis = Flexible ? Z : V;
+        for (std::size_t i = 0; i < n; ++i) w(i) = Value(0);
+        for (std::size_t j = 0; j < used; ++j)
+            for (std::size_t i = 0; i < n; ++i) w(i) += y(j) * basis[j](i);
+        if constexpr (!Flexible) M.solve(Z[0], w);
+        const vector& correction = Flexible ? w : Z[0];
+        // Not every NaN of M shows in the estimate: this M^-1 (V y) is new, and A may have an empty column.
+        if (!(mtl::two_norm(correction) <= std::numeric_limits<Value>::max())) {
+            iter.fail(6, "gmres: the correction of x is not finite");
+            return iter;
         }
+        for (std::size_t i = 0; i < n; ++i) x(i) += correction(i);
         beta = true_residual();
         if (iter.finished(beta)) return iter;
         if (singular) {

@@ -87,10 +87,10 @@ inline krylov_kernels kernels_per_iteration(krylov_method m, int param = 0) {
                     (p + 1) / 2 + 2 + 4 / p, (p + 1) / 2 + 2 + 3 / p, 1 + 1 / p};
         case krylov_method::gmres_right:
             return {1 + 1 / p, 1 + 1 / p, (p + 1) / 2,
-                    (p + 1) / 2 + 2 + 3 / p, (p + 1) / 2 + 2 + 1 / p, 1 + 1 / p};
+                    (p + 1) / 2 + 2 + 4 / p, (p + 1) / 2 + 2 + 2 / p, 1 + 1 / p};
         case krylov_method::fgmres:
             return {1 + 1 / p, 1,         (p + 1) / 2,
-                    (p + 1) / 2 + 2 + 2 / p, (p + 1) / 2 + 2 + 1 / p, 1 + 1 / p};
+                    (p + 1) / 2 + 2 + 4 / p, (p + 1) / 2 + 2 + 2 / p, 1 + 1 / p};
         case krylov_method::bicgstab_ell: {
             const double v = p * (p + 1) + p * (p - 1) / 2 + 5 * p + 1;
             return {2 * p, 2 * p, 4 * p + p * (p - 1) / 2, v, v, 0};

@@ -470,7 +470,8 @@ int main(int argc, char* argv[]) try {
     const auto m = static_cast<std::size_t>(cl.count("--grid", 2048, "48"));
 
     const std::string only_solver = cl.text("--solver"), solver = cl.text("--solver", "gmres");
-    if (only_solver.empty() && !cl.text("--param").empty()) throw std::invalid_argument("--param needs a --solver");
+    if (only_solver.empty() && !cl.text("--param").empty() && cl.text("--study") != "flexible")
+        throw std::invalid_argument("--param needs a --solver, or the flexible study");
     solve_options o;
     choose(o, solver_from(solver, cl.text("--param").empty() ? 0 : cl.count("--param", 1000)));
     const std::string& pc = cl.text("--precond");

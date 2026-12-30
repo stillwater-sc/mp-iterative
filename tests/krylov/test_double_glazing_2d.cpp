@@ -218,6 +218,15 @@ struct broken_precond final : any_precond<double> {
     void adjoint_solve(vector& z, const vector& r) const override { solve(z, r); }
 };
 
+/// The identity, but for a NaN in the last entry.
+struct hiding_precond final : any_precond<double> {
+    using vector = mtl::vec::dense_vector<double>;
+    void solve(vector& z, const vector& r) const override {
+        for (std::size_t i = 0; i < r.size(); ++i) z(i) = i + 1 < r.size() ? r(i) : std::nan("");
+    }
+    void adjoint_solve(vector& z, const vector& r) const override { solve(z, r); }
+};
+
 void flexible() {
     constexpr auto left = krylov_method::gmres, right = krylov_method::gmres_right, flex = krylov_method::fgmres;
     // With a linear preconditioner the two forms are the same method.
@@ -290,6 +299,12 @@ void flexible() {
                   name + " keeps a NaN of the preconditioner out of x, after " + std::to_string(good) + " good calls: error " + std::to_string(nan.error_code));
         }
         check(refuses([&] { run(p, m, 0); }), name + " refuses a restart of 0");
+
+        // x = 1 with an unknown y that no equation has: a NaN there does not show in any product with A.
+        application_problem gap{"gap", assembly(2, 2), {1, 0}, m};
+        gap.A.add(0, 0, 1);
+        const auto hidden = solve_nonsymmetric<double>(gap, {m, 5, 1e-8, 50}, product<double>, hiding_precond{});
+        check(hidden.error_code == 6 && hidden.x[0] == 0 && hidden.x[1] == 0, name + " finds a NaN that A does not see: error " + std::to_string(hidden.error_code));
 
         // x + y = 1 and x + y = 0: no solution, and the Krylov space ends after one step.
         application_problem q{"singular", assembly(2, 2), {1, 0}, m};
