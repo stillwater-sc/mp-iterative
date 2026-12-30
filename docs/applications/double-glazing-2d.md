@@ -2,7 +2,7 @@
 
 ![How the solution takes shape](../img/applications/double_glazing_2d.png)
 
-**Solvers:** GMRES(m), BiCG, CGS, BiCGSTAB, BiCGSTAB(ell), IDR(s), QMR, TFQMR. **Status:** application with its test cases; the animation is still to come. Tracked in
+**Solvers:** GMRES(m), BiCG, CGS, BiCGSTAB, BiCGSTAB(ell), IDR(s), QMR, TFQMR. **Status:** application with its test cases and an animation. Tracked in
 [#55](https://github.com/stillwater-sc/mp-iterative/issues/55).
 
 ## What
@@ -20,6 +20,19 @@ GMRES keeps every direction and minimizes the residual, at growing cost, so it i
 ## How the solution evolves
 
 At iteration 1 only the hot wall is warm. By iteration 9 GMRES has carried heat around the outside of the vortex; the well-mixed centre fills in last, between iterations 28 and 69.
+
+<video controls muted playsinline preload="none" width="1280" height="720" style="width: 100%; height: auto" poster="../img/applications/double_glazing_2d_iterates.png" src="../img/applications/double_glazing_2d_iterates.mp4" aria-label="GMRES(30) on the double glazing problem with ILU(0) in double and in 8-bit posits, side by side: temperature, error in each cell, and error against iteration"></video>
+
+[Every iterate with ILU(0) in `double` and in `posit<8,2>`](../img/applications/double_glazing_2d_iterates.mp4) (24 seconds, no sound). The solve
+itself is in double in both, without a tolerance. The first 90 iterations have a frame each, the rest every third one.
+
+- **Eight bits cost time, not accuracy.** The rounded preconditioner needs 567 iterations to $10^{-8}$ instead of 150, but its error keeps
+  falling. In the heat sink's film, where the *solve* is in `float`, the error stops at 1e-5.
+- **The rounding is visible at first.** Around iteration 8 the temperature is ragged along the hot wall. GMRES smooths it out.
+- **The centre comes last.** The wind carries heat around the rim; only diffusion, which is weak, brings it across the closed streamlines.
+  At iteration 45 the centre is right to 0.04 with ILU(0) in double and to 0.2 in 8 bits.
+- **Restarts make stairs.** After most of them GMRES hardly moves for a while: it has forgotten its directions. Twice, before iterations 270
+  and 330, the error of the 8-bit run even doubles. GMRES makes a residual small, not the error.
 
 ## Eight solvers on one system
 
@@ -196,6 +209,7 @@ $app --solver bicgstab --type "posit<40,2>" --dot quire
 $app --solver gmres --precond-type "posit<12,2>" --trace trace.csv --max-iterations 200
 $app --study solvers --max-iterations 3000   # also order, peclet, restart, accumulators, precond, cost
 scripts/plot_double_glazing.py build/ docs/img/applications/
+scripts/animate_iterates.py build/ docs/img/applications/ double_glazing_2d   # the animation; needs ffmpeg
 ```
 
 The tables above that start from the prototype come from its probes:

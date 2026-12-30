@@ -313,7 +313,7 @@ $app --study precond                                            # half a minute;
 $app --study cost --grid 96 --type "posit<48,2>"                # estimated and measured time
 $app --help
 scripts/plot_convergence.py build/ docs/img/applications/ heat_sink_2d    # the three graphs
-scripts/animate_heat_sink.py build/ docs/img/applications/                # the animation; needs ffmpeg
+scripts/animate_iterates.py build/ docs/img/applications/ heat_sink_2d    # the animation; needs ffmpeg
 ```
 
 The probes compare more types:

@@ -20,8 +20,6 @@
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
-#include <filesystem>
-#include <fstream>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -33,6 +31,7 @@
 #include <sw/mp_iterative/benchmark/accumulator_choice.hpp>
 #include <sw/mp_iterative/benchmark/calibration.hpp>
 #include <sw/mp_iterative/benchmark/command_line.hpp>
+#include <sw/mp_iterative/benchmark/output_files.hpp>
 #include <sw/mp_iterative/benchmark/spd_solvers.hpp>
 #include <universal/number/cfloat/cfloat.hpp>
 #include <universal/number/posit/posit.hpp>
@@ -398,52 +397,28 @@ int main(int argc, char* argv[]) try {
         o.own_precond = make_ic0(factor_ic0(p.A, scaled.value_or(true)), store.empty() ? "double" : store, work.empty() ? "double" : work);
     }
 
+    // Refuse an unknown type or accumulator before a file that is there is overwritten.
+    with_type(type, [&]<typename T>() {
+        for (const auto& name : {matvec, dot}) with_accumulator<T>(name, []<typename>() {});
+    });
     const auto reference = reference_solution(p);
-    std::ofstream trace, iterates;
-    const auto open = [&](std::ofstream& file, const char* option) {
-        if (cl.text(option).empty()) return;
-        file.open(cl.text(option));
-        if (!file) throw std::runtime_error("cannot write to " + cl.text(option));
-    };
-    const auto close = [&](std::ofstream& file, const char* option) {
-        if (!file.is_open()) return;
-        file.close();
-        if (!file) throw std::runtime_error("cannot write to " + cl.text(option));
-    };
-    const auto write_iterate = [&](int k, const std::vector<double>& field) {
-        iterates << k;
-        for (const double v : field) iterates << ',' << v;
-        iterates << '\n';
-    };
-    const auto one_file_each = [&] {
-        const auto &a = cl.text("--trace"), &b = cl.text("--iterates");
-        if (std::filesystem::exists(a) && std::filesystem::exists(b) && std::filesystem::equivalent(a, b))
-            throw std::invalid_argument("--trace and --iterates need a file each");
-    };
-    one_file_each();          // before a file that is there is overwritten
-    open(trace, "--trace");
-    one_file_each();          // a new file has a name only now
-    open(iterates, "--iterates");
-    if (iterates.is_open()) {
-        iterates.precision(17);
-        write_iterate(-1, reference);
-    }
-    if (trace.is_open()) {
-        trace << "iteration,solver_residual,true_residual,forward_error,energy_error,peak\n";
+    output_files out(cl);
+    out.iterate(-1, reference);
+    if (out.trace.is_open()) {
+        out.trace << "iteration,solver_residual,true_residual,forward_error,energy_error,peak\n";
     }
     std::vector<double> x(p.n());
     std::vector<long double> xl(p.n());
     const auto r = solve(p, o, type, matvec, dot, [&](int k, const auto& iterate, double believed) {
-        if (!trace.is_open() && !iterates.is_open()) return;
+        if (!out.any()) return;
         for (std::size_t i = 0; i < p.n(); ++i) xl[i] = x[i] = static_cast<double>(iterate(i));
-        if (iterates.is_open()) write_iterate(k, x);
-        if (!trace.is_open()) return;
+        out.iterate(k, x);
+        if (!out.trace.is_open()) return;
         const double peak = *std::max_element(x.begin(), x.end());
-        trace << k << ',' << believed << ',' << relative(norm2(double_residual(p, xl, p.b)), norm2(p.b)) << ','
+        out.trace << k << ',' << believed << ',' << relative(norm2(double_residual(p, xl, p.b)), norm2(p.b)) << ','
               << forward_error(p, x, reference) << ',' << energy_error(p, x, reference) << ',' << peak << '\n';
     });
-    close(trace, "--trace");
-    close(iterates, "--iterates");
+    out.close();
 
     std::size_t hot = 0;
     for (std::size_t i = 0; i < p.n(); ++i)
