@@ -103,7 +103,7 @@ endif()
 ####
 # Compiler-specific settings
 target_compile_options(${PROJECT_NAME} INTERFACE
-	$<$<CXX_COMPILER_ID:MSVC>:/W4 /permissive->
+	$<$<CXX_COMPILER_ID:MSVC>:/W4 /permissive- /bigobj>   # many number types in one file
 	$<$<CXX_COMPILER_ID:GNU>:-Wall -Wextra -Wpedantic>
 	$<$<CXX_COMPILER_ID:Clang>:-Wall -Wextra -Wpedantic>
 	$<$<CXX_COMPILER_ID:AppleClang>:-Wall -Wextra -Wpedantic>
