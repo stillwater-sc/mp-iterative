@@ -368,9 +368,11 @@ void write_samples(output_files& out, const application_problem& p, solve_option
         if (k > (stops.empty() ? 0 : stops.back())) stops.push_back(k);
     }
     o.rtol = 1e-30;
-    // A solve holds the --param vectors of its basis, and matrix, factors and work
-    // vectors that are fewer than 30 more, of 16 bytes an entry at most.
-    const std::size_t each = 16 * p.n() * (static_cast<std::size_t>(o.param) + 30);
+    // A solve holds the vectors that --param counts, in three sets for idr_s and two
+    // for bicgstab_ell, and matrix, factors and work vectors that are fewer than 30
+    // more, of 16 bytes an entry at most.
+    const std::size_t sets = o.method == krylov_method::idr_s ? 3 : o.method == krylov_method::bicgstab_ell ? 2 : 1;
+    const std::size_t each = 16 * p.n() * (sets * static_cast<std::size_t>(o.param) + 30);
     const std::size_t threads = std::clamp<std::size_t>(std::thread::hardware_concurrency() / 2, 1, std::max<std::size_t>(1, 2'000'000'000 / each));
     for (std::size_t first = 0; first < stops.size(); first += threads) {
         std::vector<std::future<nonsymmetric_outcome>> runs;
