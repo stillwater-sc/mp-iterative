@@ -189,11 +189,29 @@ void solvers() {
     check(refuses([&] { run(p, krylov_method::gmres, 0); }), "a restart of 0 is refused");
 }
 
+// On a finer grid ILU(0) in 12 bits costs IDR(4) a larger factor. The whole solve in 40 bits does not.
+// Over nine winds a part in 1e9 apart the factor is 1.4 to 2.0 on 16 cells per side and 3.2 to 8.0 on 64.
+void finer_grids() {
+    using posit40 = sw::universal::posit<40, 2>;
+    for (const std::size_t m : {16, 64}) {
+        const auto p = double_glazing_2d(m);
+        const auto best = run(p, krylov_method::idr_s, 4), rough = run<double, posit12>(p, krylov_method::idr_s, 4),
+                   narrow = run<posit40, posit40>(p, krylov_method::idr_s, 4);
+        const std::string on = " on " + std::to_string(m) + " cells per side, " + std::to_string(best.iterations) + " in double";
+        check(best.error_code == 0 && rough.error_code == 0 && narrow.error_code == 0, "IDR(4) converges" + on);
+        check((2 * rough.iterations > 5 * best.iterations) == (m == 64),
+              "ILU(0) in posit<12,2>: " + std::to_string(rough.iterations) + " iterations" + on);
+        check(4 * narrow.iterations <= 5 * best.iterations && narrow.residual < 2e-8,
+              "the solve in posit<40,2>: " + std::to_string(narrow.iterations) + " iterations" + on);
+    }
+}
+
 int main() {
     order();
     physics();
     operators();
     solvers();
+    finer_grids();
     peak_of_a_closing_test();
     std::printf("%s\n", failures == 0 ? "PASS" : "FAILED");
     return failures == 0 ? 0 : 1;

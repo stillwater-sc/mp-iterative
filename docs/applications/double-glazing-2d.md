@@ -117,14 +117,50 @@ run and one of 2.5 times double's iterations.
 ![Iterations with ILU(0) in 8 to 48 bits, for eight solvers](../img/applications/double_glazing_2d_ilu0.png)
 
 The solve is in double; only ILU(0) is factored and applied in a `posit<n,2>`. Each case ran nine times, for winds that differ by parts
-in $10^9$, with at most five times double's iterations. The numbers are medians of the runs that converged.
+in $10^9$, on 48² cells and with at most five times double's iterations. The numbers are medians of the runs that converged.
 
-- **GMRES takes 8 bits**, IDR(4) 12, BiCGSTAB 16 and BiCGSTAB(4) 20, if all nine runs are to converge.
+- **GMRES takes 8 bits on this grid**, IDR(4) 12, BiCGSTAB 16 and BiCGSTAB(4) 20, if all nine runs are to converge.
 - **CGS and TFQMR need 32 bits, BiCG 40 and QMR 48.** BiCG and QMR fail even with ILU(0) in `float`. BiCG's two sequences stay
   biorthogonal only while the solve with $M$ and the solve with $M^T$ are exact transposes of each other, and the same in every
   iteration. Rounding makes them slightly inconsistent, and the short recurrences never look back to correct it.
 
 So a unit for low-precision triangular solves belongs beside GMRES or IDR(s). With BiCG or QMR it would need nearly full precision.
+
+### On a finer grid the preconditioner needs more bits, the rest of the solve does not
+
+![Iterations against the grid with ILU(0) in 12 to 32 bits, for three solvers](../img/applications/double_glazing_2d_grids.png)
+
+Again only ILU(0) is in low precision, and "fails" means that most runs do not converge within five times double's iterations. Medians of
+five runs; one for GMRES on 192² and for each number on 384².
+
+- **IDR(4) and BiCGSTAB need more bits on every finer grid.** With IDR(4), 12 bits work up to 48² cells, 16 up to 192², and 20 still on 384²,
+  at 1.5 times double's iterations. That is about two bits for each halving of the cells.
+- **24 bits cost IDR(4) about 15% at most**, up to 384². BiCGSTAB is more sensitive: 1.3 times double on 192² and 1.7 times on 384²,
+  where 20 bits fail.
+- **GMRES(30) goes the other way.** On 24² cells it converges before its first restart, and 12 bits cost 3.4 times the iterations. On 192² ILU(0) in 12 bits costs 12% more iterations, and 8 bits 3.6 times. But double itself needs 5,560
+  there, against 491 for IDR(4). Our reading, not tested: the restarts already cost so much that rounding adds little.
+- **Tolerance is not speed.** On 192², IDR(4) with ILU(0) in 16 bits takes 1,968 iterations, four times its best, and still a third of
+  the 5,819 that GMRES(30) takes with the same preconditioner.
+- **8 bits were lucky on 48².** Without the limit of five times, in single solves with `--precond-type "posit<8,2>" --max-iterations 40000`,
+  GMRES(30) needs 978 iterations instead of 27 on 24² cells, 567 instead of 150 on 48², and 4,532 instead of 661
+  on 96². It gets there on every grid, at a price that is hard to predict. IDR(4) and BiCGSTAB fail in 8 bits
+  on all four, within the limit.
+
+The whole solve in one type, preconditioner included, is another matter. Iterations relative to double's, medians of five runs:
+
+| type | IDR(4), 24² | 48² | 96² | 192² | BiCGSTAB, 24² | 48² | 96² | 192² |
+|---|---|---|---|---|---|---|---|---|
+| `cfloat<40,8>` | 1.03 | 1.06 | 1.13 | 1.09 | 1.00 | 1.07 | 1.05 | 1.08 |
+| `posit<40,2>` | 1.03 | 1.02 | 1.08 | 1.05 | 1.00 | 1.04 | 1.04 | 1.06 |
+| `posit<48,2>` | 1.00 | 1.00 | 1.00 | 1.01 | 1.00 | 1.02 | 1.01 | 1.03 |
+| `posit<32,2>` | 1.2e-07 | 1.0e-07 | 9.3e-08 | 1.1e-07 | 1.0e-07 | 8.8e-08 | 8.2e-08 | 8.9e-08 |
+| `float` | 1.6e-06 | 1.3e-06 | 2.2e-06 | 3.0e-06 | 1.3e-06 | 1.1e-06 | 1.0e-06 | 9.3e-07 |
+
+The last two never reach $10^{-8}$; the table gives their residual after five times double's iterations. **It hardly moves with the grid**, so 40 bits are enough for this
+tolerance on all four grids and 32 on none. GMRES(30) behaves the same up to 96².
+
+For hardware this splits the design: the width of the vector unit follows from the tolerance, that of the triangular solve from the size of
+the problem. A fixed 16-bit triangular solver suits small grids, or blocks of a large one.
 
 ### An exact accumulator helps BiCG and CGS a little
 
@@ -181,7 +217,7 @@ throughout. "Fails" means not within five times that.
 | `posit<32,2>` | 150 | 124 |
 | `float` | 150 | 124 |
 
-**Hardware candidate:** A 12-bit triangular-solve engine beside a 40-bit posit orthogonalization unit with an exact accumulator. See [hardware opportunities](hardware.md).
+**Hardware candidate**, for grids of this size: a 12-bit triangular-solve engine beside a 40-bit posit orthogonalization unit with an exact accumulator. See [hardware opportunities](hardware.md).
 
 ## What a run costs
 
@@ -207,7 +243,8 @@ app=./build/applications/krylov/double_glazing_2d/double_glazing_2d
 $app --help
 $app --solver bicgstab --type "posit<40,2>" --dot quire
 $app --solver gmres --precond-type "posit<12,2>" --trace trace.csv --max-iterations 200
-$app --study solvers --max-iterations 3000   # also order, peclet, restart, accumulators, precond, cost
+$app --study solvers --max-iterations 3000   # also order, peclet, restart, accumulators, precond, grids, cost
+$app --study grids --grid 192 --solver idr_s --repeats 5   # some minutes
 scripts/plot_double_glazing.py build/ docs/img/applications/
 scripts/animate_iterates.py build/ docs/img/applications/ double_glazing_2d   # the animation; needs ffmpeg
 ```
@@ -227,7 +264,8 @@ scripts/plot_convergence.py build/ docs/img/applications/ double_glazing_2d
 ## Questions to explore
 
 - **Central differences** instead of upwind: less diffusion, wiggles, and a matrix that is much further from triangular.
-- **Flexible GMRES**: does it let ILU(0) go below 8 bits?
+- **Flexible GMRES**: does it let ILU(0) go below 8 bits, and make 8 bits predictable?
+- **Factor or apply?** Is it the rounded factors that a finer grid does not forgive, or the rounded triangular solves?
 - **Why does BiCG prefer `cfloat<40,8>` to `posit<40,2>`?** Follow the sizes of its scalars.
 - **Residual replacement** in CGS: does it win back what the peaks cost?
 

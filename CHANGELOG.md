@@ -27,8 +27,10 @@ Format follows [Conventional Commits](https://www.conventionalcommits.org/).
 
 #### 2D double glazing application (epic #55)
 - `applications/krylov/double_glazing_2d`: eight solvers for a nonsymmetric system, with diffusion, wind, number type, accumulators and
-  the precision of ILU(0) on the command line, a trace, and seven studies.
+  the precision of ILU(0) on the command line, a trace, and eight studies.
 - Its `--study precond`: GMRES takes ILU(0) in 8 bits, IDR(4) in 12, BiCG and QMR need 40 to 48. Drawn by `scripts/plot_double_glazing.py`.
+- Its `--study grids`, on 24² to 384² cells: with IDR(4) ILU(0) needs about two bits more for each halving of the cells, while the whole
+  solve in 40 bits stays within 13% of double's iterations up to 192².
 - Its iterates as a video, GMRES with ILU(0) in double and in `posit<8,2>` side by side. `--iterates` writes the fields. The samples of a trace
   are solved in parallel.
 - `benchmark/output_files.hpp`: the trace and iterates files, shared with the heat sink.
