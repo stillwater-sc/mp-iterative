@@ -8,12 +8,14 @@
 //   accumulating_operator<T, MatvecAcc> op(A);
 //   mtl::itl::cg<DotAcc>(op, x, b, M, iter);
 //
-// reaches all four combinations of the CG dynamics study (issue #32).
+// reaches all four combinations of the CG dynamics study (issue #32). bicg and
+// qmr also need trans(op), which sums in the same Accumulator.
 
 #include <utility>
 
 #include <mtl/mat/compressed2D.hpp>
 #include <mtl/operation/mult.hpp>
+#include <mtl/operation/trans.hpp>
 #include <mtl/vec/dense_vector.hpp>
 
 namespace sw::mp_iterative {
@@ -31,6 +33,21 @@ public:
         mtl::mult<Accumulator>(A_, x, y);
         return y;
     }
+
+    /// A^T, which refers to the same matrix.
+    class transposed {
+    public:
+        explicit transposed(const mtl::mat::compressed2D<T>& A) : A_(A) {}
+        mtl::vec::dense_vector<T> operator*(const mtl::vec::dense_vector<T>& x) const {
+            mtl::vec::dense_vector<T> y(A_.num_cols());
+            mtl::mult<Accumulator>(mtl::trans(A_), x, y);
+            return y;
+        }
+
+    private:
+        const mtl::mat::compressed2D<T>& A_;
+    };
+    friend transposed trans(const accumulating_operator& a) { return transposed(a.A_); }
 
 private:
     const mtl::mat::compressed2D<T>& A_;

@@ -2,7 +2,7 @@
 
 ![How the solution takes shape](../img/applications/double_glazing_2d.png)
 
-**Solvers:** GMRES(m), BiCG, CGS, BiCGSTAB, BiCGSTAB(ell), IDR(s), QMR, TFQMR. **Status:** working prototype; the full application is tracked in
+**Solvers:** GMRES(m), BiCG, CGS, BiCGSTAB, BiCGSTAB(ell), IDR(s), QMR, TFQMR. **Status:** application with its test cases; the animation is still to come. Tracked in
 [#55](https://github.com/stillwater-sc/mp-iterative/issues/55).
 
 ## What
@@ -20,6 +20,29 @@ GMRES keeps every direction and minimizes the residual, at growing cost, so it i
 ## How the solution evolves
 
 At iteration 1 only the hot wall is warm. By iteration 9 GMRES has carried heat around the outside of the vortex; the well-mixed centre fills in last, between iterations 28 and 69.
+
+## Eight solvers on one system
+
+Iterations to $10^{-8}$ in double on 48² cells, and in brackets the products with $A$ or $A^T$, which is what
+an iteration of one solver costs against another's. "No" means not within 3000 iterations.
+
+| solver | no preconditioner | diagonal | ILU(0) | largest residual on the way, ILU(0) |
+|---|---|---|---|---|
+| GMRES(30) | no | no | 150 (155) | 1 |
+| BiCG | no | no | 70 (140) | 120 |
+| CGS | no | no | 56 (112) | 7,300 |
+| BiCGSTAB | 500 (1000) | 393 (786) | 45 (90) | 1 |
+| BiCGSTAB(4) | 126 (1008) | 98 (784) | 10 (80) | 1 |
+| IDR(4) | 719 (719) | 613 (613) | 66 (66) | 1 |
+| QMR | no | no | 69 (138) | 1 |
+| TFQMR | no | no | 61 (122) | 1 |
+
+- **The preconditioner decides more than the solver.** With ILU(0) every method works. IDR(4) needs the fewest products.
+- **Stronger convection is not harder here.** From $\varepsilon = 1/10$ to $1/2000$ GMRES goes from 133 iterations to a peak of 179 at 1/50,
+  and back to 126. Upwind differences add diffusion of their own, and ILU(0) fits a matrix that mostly looks upstream. What does grow
+  is the residual of CGS on the way: from 18 to 2.6 million times the first one.
+- **A longer memory pays.** GMRES needs 559 iterations with a restart of 5, 150 with 30, 79 with 50, and 58 from 75 on, when it no longer
+  restarts. Its dot products stay between 1,675 and 2,325 throughout: the price of a long restart is storage.
 
 ## Convergence
 
@@ -76,11 +99,47 @@ run and one of 2.5 times double's iterations.
 
 ## Mixed-precision opportunities
 
-- The preconditioner tolerates very low precision: ILU(0) factored and applied in `posit<12,2>` costs 186 iterations instead of 150, and in 16 bits 150 to 153. Even `posit<8,2>` converges, in 567.
+### How few bits the preconditioner needs depends on the solver
+
+![Iterations with ILU(0) in 8 to 48 bits, for eight solvers](../img/applications/double_glazing_2d_ilu0.png)
+
+The solve is in double; only ILU(0) is factored and applied in a `posit<n,2>`. Each case ran nine times, for winds that differ by parts
+in $10^9$, with at most five times double's iterations. The numbers are medians of the runs that converged.
+
+- **GMRES takes 8 bits**, IDR(4) 12, BiCGSTAB 16 and BiCGSTAB(4) 20, if all nine runs are to converge.
+- **CGS and TFQMR need 32 bits, BiCG 40 and QMR 48.** BiCG and QMR fail even with ILU(0) in `float`. BiCG's two sequences stay
+  biorthogonal only while the solve with $M$ and the solve with $M^T$ are exact transposes of each other, and the same in every
+  iteration. Rounding makes them slightly inconsistent, and the short recurrences never look back to correct it.
+
+So a unit for low-precision triangular solves belongs beside GMRES or IDR(s). With BiCG or QMR it would need nearly full precision.
+
+### An exact accumulator helps BiCG and CGS a little
+
+The epic expected exact dot products to rescue the methods whose scalars come close to zero. One run each cannot tell: change the last digits
+and the count changes by half. Runs out of nine that reach $10^{-8}$ within three times double's iterations, by the solver's own
+residual test, all arithmetic in the type:
+
+| solver | type | all sums naive | dots in a quire | $Ax$ in a quire | both |
+|---|---|---|---|---|---|
+| BiCG | `cfloat<40,8>` | 4 | 5 | 5 | 8 |
+| BiCG | `posit<40,2>` | 0 | 2 | 0 | 0 |
+| BiCG | `posit<48,2>` | 6 | 9 | 8 | 9 |
+| CGS | `cfloat<40,8>` | 6 | 8 | 8 | 9 |
+| CGS | `posit<40,2>` | 8 | 9 | 8 | 9 |
+| CGS | `posit<48,2>` | 9 | 8 | 9 | 9 |
+| BiCGSTAB | all three | 9 | 9 | 9 | 9 |
+
+- With both sums exact the methods get there as often or more often than without, but nine runs are few, and differences of one or two are chance.
+- **It does not replace bits, or a better method.** No accumulator brings `posit<32,2>` to $10^{-8}$ with any of the three, and BiCGSTAB needs no help from 40 bits on.
+- For BiCG `cfloat<40,8>` does better than `posit<40,2>`. Why is open.
+
+### The rest of the solve
+
+- With GMRES, ILU(0) in `posit<12,2>` costs 186 iterations instead of 150, and in 16 bits 150 to 153. Even `posit<8,2>` converges, in 567.
 - The whole solve can run in `posit<20,2>` inside a double refinement loop: 213 inner iterations.
 - In 40 bits both formats finish in double's iteration count, and `posit<40,2>` reaches a residual 12 times lower than `cfloat<40,8>`.
 
-Iterations when only a part of the solve is in low precision, against 150 for double
+Iterations of GMRES(30) when only a part of the solve is in low precision, against 150 for double
 throughout. "Fails" means not within five times that.
 
 | type | preconditioner only | whole solve, refined in double |
@@ -122,7 +181,24 @@ counts and 25% added for the model's known bias. See [the cost model](cost-model
 | 9,216 | 661 | 540.9 M | 35 s | 35 s | 90 s |
 | 36,864 | 5,560 | 18.2 G | 19 min | 20 min | 51 min |
 
+Measured with the application, `posit<48,2>` with naive sums takes 1.9 s for 2,304 unknowns and 36 s for 9,216. There, on 96² cells, all four types
+that were tried still reach $10^{-8}$ in double's iterations: `posit<40,2>`, `cfloat<48,11>`, `posit<48,2>` and `takum<48>`.
+
 ## Try it
+
+```bash
+cmake -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j --target double_glazing_2d
+export MTL5_NUM_THREADS=1
+app=./build/applications/krylov/double_glazing_2d/double_glazing_2d
+$app --help
+$app --solver bicgstab --type "posit<40,2>" --dot quire
+$app --solver gmres --precond-type "posit<12,2>" --trace trace.csv --max-iterations 200
+$app --study solvers --max-iterations 3000   # also order, peclet, restart, accumulators, precond, cost
+scripts/plot_double_glazing.py build/ docs/img/applications/
+```
+
+The tables above that start from the prototype come from its probes:
 
 ```bash
 cmake -B build -DCMAKE_BUILD_TYPE=Release -DMPITERATIVE_BUILD_BENCHMARKS=ON
@@ -136,10 +212,9 @@ scripts/plot_convergence.py build/ docs/img/applications/ double_glazing_2d
 
 ## Questions to explore
 
-- **Peclet sweep, eps = 1/10 to 1/2000**: growing nonnormality.
-- **Eight solvers, with and without ILU(0)**: robustness.
-- **GMRES(m), m = 5 to 100**: restart against storage.
-- **Dots naive or in a quire, for BiCG and CGS**: near-breakdowns.
-- **ILU(0) in 8 to 24 bits**: preconditioner precision.
+- **Central differences** instead of upwind: less diffusion, wiggles, and a matrix that is much further from triangular.
+- **Flexible GMRES**: does it let ILU(0) go below 8 bits?
+- **Why does BiCG prefer `cfloat<40,8>` to `posit<40,2>`?** Follow the sizes of its scalars.
+- **Residual replacement** in CGS: does it win back what the peaks cost?
 
 Next: [3D reservoir: pressure in layered, channelled rock](reservoir-3d.md)

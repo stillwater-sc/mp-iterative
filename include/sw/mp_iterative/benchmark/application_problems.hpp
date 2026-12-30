@@ -173,9 +173,20 @@ inline application_problem heat_sink_2d(std::size_t m, const heat_sink_params& s
 
 // --- 2. 2D double glazing: heat carried by a recirculating flow ---
 
+struct double_glazing_params {
+    double eps = 1.0 / 200;   ///< diffusion; the cavity is 2 wide
+    double wind = 1;          ///< speed of the vortex; 0 is still air, and negative turns the other way
+    /// When set, the heat per unit area at (x, y), and the temperature of the
+    /// walls in place of 1 at x = 1 and 0 elsewhere.
+    std::function<double(double, double)> source{}, wall{};
+};
+
 /// -eps lap u + w . grad u = 0 on (-1,1)^2, w = (2y(1-x^2), -2x(1-y^2)), a hot
 /// wall at x = 1. First-order upwind: nonsymmetric M-matrix.
-inline application_problem double_glazing_2d(std::size_t m, double eps = 1.0 / 200) {
+inline application_problem double_glazing_2d(std::size_t m, const double_glazing_params& s) {
+    const double eps = s.eps;
+    if (!(eps > 0 && std::isfinite(eps)) || !std::isfinite(s.wind)) throw std::invalid_argument("double glazing: the diffusion must be positive, the wind finite");
+    if (m == 0) throw std::invalid_argument("double glazing: needs cells");
     const detail::grid3 g{m, m, 1};
     const double h = 2.0 / m;
     application_problem p{"double_glazing_2d", assembly(g.size(), g.size()),
@@ -183,21 +194,31 @@ inline application_problem double_glazing_2d(std::size_t m, double eps = 1.0 / 2
     const auto wx = [](double x, double y) { return 2 * y * (1 - x * x); };
     const auto wy = [](double x, double y) { return -2 * x * (1 - y * y); };
     detail::for_each_face(g, [&](auto a, auto b, int d) {
-        const std::size_t r = g(a[0], a[1], 0), s = g(b[0], b[1], 0);
+        const std::size_t r = g(a[0], a[1], 0), t = g(b[0], b[1], 0);
         const double x = -1 + h * (a[0] + (d == 0 ? 1.0 : 0.5)), y = -1 + h * (a[1] + (d == 1 ? 1.0 : 0.5));
-        const double f = h * (d == 0 ? wx(x, y) : wy(x, y));   // flux r -> s
-        p.A.add(r, r, eps + std::max(f, 0.0));  p.A.add(r, s, -eps + std::min(f, 0.0));
-        p.A.add(s, s, eps - std::min(f, 0.0));  p.A.add(s, r, -eps - std::max(f, 0.0));
+        const double f = s.wind * (h * (d == 0 ? wx(x, y) : wy(x, y)));   // flux r -> t
+        p.A.add(r, r, eps + std::max(f, 0.0));  p.A.add(r, t, -eps + std::min(f, 0.0));
+        p.A.add(t, t, eps - std::min(f, 0.0));  p.A.add(t, r, -eps - std::max(f, 0.0));
     });
     for (std::size_t j = 0; j < m; ++j)
         for (std::size_t i = 0; i < m; ++i) {
             const std::size_t r = g(i, j, 0);
             const int walls = (i == 0) + (i + 1 == m) + (j == 0) + (j + 1 == m);
             p.A.add(r, r, 2 * eps * walls);
-            if (i + 1 == m) p.b[r] += 2 * eps;
+            const double x = -1 + h * (i + 0.5), y = -1 + h * (j + 0.5);
+            const auto wall = [&](double at_x, double at_y) { return s.wall ? s.wall(at_x, at_y) : at_x == 1 ? 1.0 : 0.0; };
+            if (i == 0) p.b[r] += 2 * eps * wall(-1, y);
+            if (i + 1 == m) p.b[r] += 2 * eps * wall(1, y);
+            if (j == 0) p.b[r] += 2 * eps * wall(x, -1);
+            if (j + 1 == m) p.b[r] += 2 * eps * wall(x, 1);
+            if (s.source) p.b[r] += h * h * s.source(x, y);
         }
     p.grid = {m, m, 1};
     return p;
+}
+
+inline application_problem double_glazing_2d(std::size_t m, double eps = 1.0 / 200) {
+    return double_glazing_2d(m, double_glazing_params{.eps = eps});
 }
 
 // --- 3. 3D reservoir: Darcy flow through layered, channelled rock ---

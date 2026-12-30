@@ -18,3 +18,7 @@ add_subdirectory(krylov/cg_precision)
 # 2D heat sink (epic #54): CG against the methods it replaced, in a choice of
 # number types and accumulators.
 add_subdirectory(krylov/heat_sink_2d)
+
+# 2D double glazing (epic #55): eight solvers for a nonsymmetric system, in a
+# choice of number types, accumulators and preconditioner precisions.
+add_subdirectory(krylov/double_glazing_2d)
