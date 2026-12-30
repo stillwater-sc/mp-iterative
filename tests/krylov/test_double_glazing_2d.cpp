@@ -189,6 +189,12 @@ void solvers() {
     check(refuses([&] { run(p, krylov_method::gmres, 0); }), "a restart of 0 is refused");
 }
 
+template <typename F>
+bool refuses_pivot(F f) {
+    try { f(); } catch (const std::runtime_error&) { return true; }
+    return false;
+}
+
 /// Scales each entry by 1 or 1/2, others in each call.
 struct wandering_precond final : any_precond<double> {
     using vector = mtl::vec::dense_vector<double>;
@@ -200,10 +206,14 @@ struct wandering_precond final : any_precond<double> {
     void adjoint_solve(vector& z, const vector& r) const override { solve(z, r); }
 };
 
+/// The identity, and NaN from call `good` on.
 struct broken_precond final : any_precond<double> {
     using vector = mtl::vec::dense_vector<double>;
+    explicit broken_precond(int calls) : good(calls) {}
+    mutable int good;
     void solve(vector& z, const vector& r) const override {
-        for (std::size_t i = 0; i < r.size(); ++i) z(i) = std::nan("");
+        const bool ok = good-- > 0;
+        for (std::size_t i = 0; i < r.size(); ++i) z(i) = ok ? r(i) : std::nan("");
     }
     void adjoint_solve(vector& z, const vector& r) const override { solve(z, r); }
 };
@@ -241,7 +251,16 @@ void flexible() {
         return solve_nonsymmetric<double>(p, {m, 30, 1e-8, 3000}, product<double>, M);
     };
     const ilu0_applied_in_double<posit8> factors(p.A);
-    check(with(factors, right).iterations <= 2 * best && std::abs(with(factors, right).iterations - with(factors, flex).iterations) <= 2, "ILU(0) factored in posit<8,2>, applied in double");
+    const auto fr = with(factors, right), ff = with(factors, flex);
+    check(fr.error_code == 0 && ff.error_code == 0 && fr.residual < 2e-8 && ff.residual < 2e-8 && fr.iterations <= 2 * best
+              && std::abs(fr.iterations - ff.iterations) <= 2,
+          "ILU(0) factored in posit<8,2>, applied in double: " + std::to_string(fr.iterations) + " and " + std::to_string(ff.iterations));
+    for (const std::size_t other : {0, 2}) {   // before the diagonal, and after it
+        assembly hole(3, 3);
+        for (const std::size_t i : {0, 1, 2}) hole.add(i, i == 1 ? other : i, 1);
+        check(refuses_pivot([&] { ilu0_applied_in_double<double>{hole}; }), "ILU(0) refuses a row without a diagonal entry");
+    }
+    check(refuses_pivot([&] { ilu0_applied_in_double<double>{assembly(1, 1)}; }), "and an empty one");
     const ilu0_applied_in_double<double> own(p.A);
     const auto mtl5 = make_precond<double>(p, precond::ilu0);
     check(adjoint_mismatch(p, factors) < 1e-13 && adjoint_mismatch(p, own) < 1e-13, "its adjoint is its adjoint");
@@ -265,8 +284,11 @@ void flexible() {
         const std::string name = krylov_name(m);
         const auto one = run(double_glazing_2d(1), m, 30);
         check(one.error_code == 0 && one.iterations == 1, name + " solves one equation in one step");
-        const auto nan = solve_nonsymmetric<double>(p, {m, 30, 1e-8, 100}, product<double>, broken_precond{});
-        check(nan.error_code != 0 && nan.x[0] == 0, name + " keeps a NaN of the preconditioner out of x");
+        for (const int good : {0, 3, 5}) {   // 5: only the last call of gmres_right's first cycle fails
+            const auto nan = solve_nonsymmetric<double>(p, {m, 5, 1e-8, 100}, product<double>, broken_precond{good});
+            check(nan.error_code == 6 && std::all_of(nan.x.begin(), nan.x.end(), [](double v) { return std::isfinite(v); }),
+                  name + " keeps a NaN of the preconditioner out of x, after " + std::to_string(good) + " good calls: error " + std::to_string(nan.error_code));
+        }
         check(refuses([&] { run(p, m, 0); }), name + " refuses a restart of 0");
 
         // x + y = 1 and x + y = 0: no solution, and the Krylov space ends after one step.

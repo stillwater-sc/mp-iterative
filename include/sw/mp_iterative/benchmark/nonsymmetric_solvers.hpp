@@ -80,7 +80,7 @@ class ilu0_applied_in_double final : public any_precond<double> {
 public:
     using vector = mtl::vec::dense_vector<double>;
 
-    /// Throws std::runtime_error at a zero pivot.
+    /// Throws std::runtime_error at a pivot that is zero or not there.
     explicit ilu0_applied_in_double(const assembly& A) : diagonal_(A.num_rows()) {
         std::vector<F> f;
         for (std::size_t i = 0; i < A.num_rows(); ++i) {
@@ -90,6 +90,7 @@ public:
                 columns_.push_back(j);
                 f.push_back(F(a));
             }
+            if (columns_.size() == first || columns_[diagonal_[i]] != i) throw std::runtime_error("ilu0: a row has no diagonal entry");
             // Subtract multiples of the rows k < i, at the entries that are there.
             for (std::size_t p = first; columns_[p] < i; ++p) {
                 const std::size_t k = columns_[p];

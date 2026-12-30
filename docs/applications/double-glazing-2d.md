@@ -222,8 +222,9 @@ ILU(0) factored in 8 or 6 bits and applied in double (`--precond-apply double`),
 
 - **This confirms why BiCG and QMR are so demanding.** They do not need accurate factors. They need the solves with $M$ and $M^T$ to be exact
   transposes, and 8-bit factors in double arithmetic are.
-- **It is the heat sink's result again**: [store in 8 bits](heat-sink-2d.md), compute in more. The memory traffic of the factors falls by a factor of eight,
-  and only the arithmetic unit stays wide. On 96² IDR(4) takes 249 iterations that way, against 174, where 8 bits throughout fail.
+- **It is the heat sink's result again**: [store in 8 bits](heat-sink-2d.md), compute in more. A machine that keeps the factors in 8 bits and widens them on
+  the way to the arithmetic would read an eighth of their values from memory. The program shows what that does to the iterations, not to
+  the traffic: it holds the rounded factors in double. On 96² IDR(4) takes 249 iterations that way, against 174, where 8 bits throughout fail.
 
 ### An exact accumulator helps BiCG and CGS a little
 

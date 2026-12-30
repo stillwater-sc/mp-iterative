@@ -485,6 +485,10 @@ int main(int argc, char* argv[]) try {
     const std::string only = cl.text("--type"), type = cl.text("--type", "double");
     const std::string &matvec = cl.text("--matvec"), &dot = cl.text("--dot"), &pc_type = cl.text("--precond-type");
     const std::string& study = cl.text("--study");
+    const std::string& pc_apply = cl.text("--precond-apply");
+    if (!pc_apply.empty() && (pc_apply != "double" || !study.empty() || pc_type.empty() || o.pc != precond::ilu0))
+        throw std::invalid_argument("--precond-apply: only double, for a single solve with ilu0 in a --precond-type");
+    o.pc_applied_in_double = !pc_apply.empty();
     if (study == "order") return study_order(o), 0;
     if (study == "peclet") return study_peclet(m, s, o, only_solver), 0;
     const int repeats = cl.count("--repeats", 1000);
@@ -493,10 +497,6 @@ int main(int argc, char* argv[]) try {
         if (o.pc == precond::none) throw std::invalid_argument("the precond study needs a preconditioner");
         return study_precond(variations(m, s, repeats), o, pc_type, only_solver), 0;
     }
-    const std::string& pc_apply = cl.text("--precond-apply");
-    if (!pc_apply.empty() && (pc_apply != "double" || !study.empty() || pc_type.empty() || o.pc != precond::ilu0))
-        throw std::invalid_argument("--precond-apply: only double, for a single solve with ilu0 in a --precond-type");
-    o.pc_applied_in_double = !pc_apply.empty();
     if (study == "flexible") {
         if (o.pc != precond::ilu0) throw std::invalid_argument("the flexible study needs ilu0");
         if (!only_solver.empty() && !is_gmres(o.method)) throw std::invalid_argument("the flexible study is of gmres, gmres_right and fgmres");
