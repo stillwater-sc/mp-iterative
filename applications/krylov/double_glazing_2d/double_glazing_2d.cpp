@@ -14,6 +14,7 @@
 //   restart       GMRES(m) for m = 5 to 100
 //   accumulators  naive or in a quire, separately in A x and in the dots
 //   precond       ILU(0) factored and applied in 8 to 48 bits
+//   grids         how many bits ILU(0) and the whole solve need as the grid is refined
 //   cost          run time predicted by the cost model, and measured
 #include <algorithm>
 #include <cmath>
@@ -68,10 +69,11 @@ output     --trace FILE         CSV of about --samples iterations, one solve eac
            --iterates FILE      CSV without a header: -1 and the reference solution,
                                 then the same iterations and their temperatures
            --samples 60
-           --study NAME         order, peclet, solvers, restart, accumulators, precond, cost;
-                                --solver, --type, --precond-type and --grid narrow a study
-                                that covers several
-           --repeats 9          runs of each case of accumulators and precond, a thread each
+           --study NAME         order, peclet, solvers, restart, accumulators, precond, grids,
+                                cost; --solver, --type, --precond-type and --grid narrow a
+                                study that covers several
+           --repeats 9          runs of each case of accumulators, precond and grids, a
+                                thread each
 )";
 
 /// Calls f.template operator()<T>() for the type called `name`.
@@ -321,6 +323,35 @@ void study_precond(const std::vector<application_problem>& problems, solve_optio
     }
 }
 
+// First ILU(0) in fewer bits inside a solve in double, then the whole solve in the
+// type. At most 5 times the iterations of double throughout.
+void study_grids(const std::vector<std::size_t>& grids, const double_glazing_params& s, int repeats, solve_options o,
+                 const std::string& only_precond, const std::string& only_type, const std::string& only_solver) {
+    using names = std::vector<std::string>;
+    const bool all = only_precond.empty() && only_type.empty();
+    const names preconds = all ? names{"posit<8,2>", "posit<12,2>", "posit<16,2>", "posit<20,2>", "posit<24,2>", "posit<32,2>", "double"}
+                         : only_precond.empty() ? names{} : names{only_precond};
+    const names types = all ? names{"float", "posit<32,2>", "cfloat<40,8>", "posit<40,2>", "posit<48,2>"}
+                      : only_type.empty() ? names{} : names{only_type};
+    std::printf("grid,unknowns,solver,double_iterations,precond_type,solve_type,runs,converged,median,median_residual,largest_peak\n");
+    for (const std::size_t m : grids) {
+        const auto problems = variations(m, s, repeats);
+        for (const auto& name : study_solvers(only_solver, {"gmres", "idr_s", "bicgstab"})) {
+            if (only_solver.empty()) choose(o, solver_from(name));
+            const int base = baseline_iterations(problems[0], o);
+            auto limited = o;
+            limited.max_iterations = 5 * base;
+            const auto run = [&](const std::string& precond_type, const std::string& type) {
+                limited.pc_type = type == "double" ? precond_type : "";
+                std::printf("%zu,%zu,%s,%d,\"%s\",\"%s\",", m, problems[0].n(), name.c_str(), base, precond_type.c_str(), type.c_str());
+                print_repeated(problems, limited, type, "naive", "naive");
+            };
+            for (const auto& t : preconds) run(t, "double");
+            for (const auto& t : types) run(t, t);
+        }
+    }
+}
+
 // The estimate uses double's iteration count, the operations of an iteration and
 // the speed of the arithmetic, measured just now. time_ratio compares equal
 // iterations: measured time over the model's.
@@ -426,6 +457,11 @@ int main(int argc, char* argv[]) try {
     if (study == "precond") {
         if (o.pc == precond::none) throw std::invalid_argument("the precond study needs a preconditioner");
         return study_precond(variations(m, s, repeats), o, pc_type, only_solver), 0;
+    }
+    if (study == "grids") {
+        if (o.pc == precond::none) throw std::invalid_argument("the grids study needs a preconditioner");
+        const auto grids = cl.text("--grid").empty() ? std::vector<std::size_t>{24, 48, 96} : std::vector{m};
+        return study_grids(grids, s, repeats, o, pc_type, only, only_solver), 0;
     }
     if (study == "cost") {
         const auto grids = cl.text("--grid").empty() ? std::vector<std::size_t>{48, 96} : std::vector{m};
