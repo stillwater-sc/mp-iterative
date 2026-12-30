@@ -256,6 +256,8 @@ std::vector<application_problem> variations(std::size_t m, double_glazing_params
 
 /// Prints how many runs converged, the median iterations of those, the median
 /// residual of all, and the largest residual on the way. A thread per run.
+/// "Converged" is the solver's own test, in its type; the residual is recomputed
+/// for the double system, so it can lie a little above the tolerance.
 void print_repeated(const std::vector<application_problem>& problems, const solve_options& o, const std::string& type,
                     const std::string& matvec, const std::string& dot) {
     std::vector<std::future<nonsymmetric_outcome>> runs;

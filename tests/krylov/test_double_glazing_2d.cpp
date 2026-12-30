@@ -95,7 +95,15 @@ void same_as_templates(const application_problem& p, const std::string& what) {
     for (const auto& [method, param] : eight) {
         const auto a = run<T, P>(p, method, param, precond::ilu0, 200);
         const auto b = solve_application<T, void, P>(p, method, param, precond::ilu0, 1e-8, 200, p.b);
-        check(a.x == b.x && a.iterations == b.iterations && a.error_code == b.error_code, what + ", " + krylov_name(method) + ": as solve_application");
+        std::size_t differ = 0;
+        double most = 0;
+        for (std::size_t i = 0; i < a.x.size(); ++i)
+            if (a.x[i] != b.x[i]) { ++differ; most = std::max(most, std::abs(a.x[i] - b.x[i])); }
+        char detail[160];
+        std::snprintf(detail, sizeof detail, " (%zu values differ, by up to %.2e; iterations %d and %d, codes %d and %d)", differ, most, a.iterations,
+                      b.iterations, a.error_code, b.error_code);
+        check(differ == 0 && a.iterations == b.iterations && a.error_code == b.error_code,
+              what + ", " + krylov_name(method) + ": as solve_application" + detail);
     }
 }
 
@@ -171,7 +179,8 @@ void solvers() {
     // GMRES corrects itself at each restart. BiCG needs the same operator in both of its sequences.
     const auto large = double_glazing_2d(48);   // several restarts
     const auto gmres = run(large, krylov_method::gmres, 30), rough = run<double, posit12>(large, krylov_method::gmres, 30);
-    check(rough.error_code == 0 && 10 * rough.iterations <= 13 * gmres.iterations,
+    check(gmres.error_code == 0 && gmres.residual < 2e-8, "GMRES with ILU(0) in double converges on the large problem");
+    check(rough.error_code == 0 && rough.residual < 2e-8 && 10 * rough.iterations <= 13 * gmres.iterations,
           "GMRES with ILU(0) in posit<12,2>: " + std::to_string(rough.iterations) + " iterations, " + std::to_string(gmres.iterations) + " in double");
     const int limit = 5 * run(p, krylov_method::bicg, 0).iterations;
     check(run<double, posit12>(p, krylov_method::bicg, 0, precond::ilu0, limit).error_code != 0, "BiCG with ILU(0) in posit<12,2> does not converge");

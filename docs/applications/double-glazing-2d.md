@@ -116,7 +116,8 @@ So a unit for low-precision triangular solves belongs beside GMRES or IDR(s). Wi
 ### An exact accumulator helps BiCG and CGS a little
 
 The epic expected exact dot products to rescue the methods whose scalars come close to zero. One run each cannot tell: change the last digits
-and the count changes by half. Runs out of nine that reach $10^{-8}$ within three times double's iterations, all arithmetic in the type:
+and the count changes by half. Runs out of nine that reach $10^{-8}$ within three times double's iterations, by the solver's own
+residual test, all arithmetic in the type:
 
 | solver | type | all sums naive | dots in a quire | $Ax$ in a quire | both |
 |---|---|---|---|---|---|
