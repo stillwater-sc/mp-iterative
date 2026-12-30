@@ -347,8 +347,8 @@ void study_cost(const std::vector<std::size_t>& grids, const double_glazing_para
 }
 
 // Most of the solvers do not hold their iterate in x, or not between restarts, so
-// each sample is a solve of its own, stopped at that iteration. Half the hardware
-// threads solve, a sample each.
+// each sample is a solve of its own, stopped at that iteration. Up to half the
+// hardware threads solve, a sample each, as long as their vectors fit in 2 GB.
 void write_samples(output_files& out, const application_problem& p, solve_options o, const std::string& type,
                    const std::string& matvec, const std::string& dot, int samples, const std::vector<double>& reference) {
     int written = -1;
@@ -368,7 +368,10 @@ void write_samples(output_files& out, const application_problem& p, solve_option
         if (k > (stops.empty() ? 0 : stops.back())) stops.push_back(k);
     }
     o.rtol = 1e-30;
-    const std::size_t threads = std::max(1u, std::thread::hardware_concurrency() / 2);
+    // A solve holds the --param vectors of its basis, and matrix, factors and work
+    // vectors that are fewer than 30 more, of 16 bytes an entry at most.
+    const std::size_t each = 16 * p.n() * (static_cast<std::size_t>(o.param) + 30);
+    const std::size_t threads = std::clamp<std::size_t>(std::thread::hardware_concurrency() / 2, 1, std::max<std::size_t>(1, 2'000'000'000 / each));
     for (std::size_t first = 0; first < stops.size(); first += threads) {
         std::vector<std::future<nonsymmetric_outcome>> runs;
         for (std::size_t i = first; i < std::min(first + threads, stops.size()); ++i)
