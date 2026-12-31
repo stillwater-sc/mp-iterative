@@ -1,4 +1,4 @@
-// The Krylov cost model's closed forms must match what MTL5's solvers do.
+// The Krylov cost model's closed forms must match what the solvers do.
 //
 // Each solver runs on the counting scalar for k and for k + d iterations; the
 // difference, over d, is its count per iteration without the setup. It must be
@@ -101,11 +101,15 @@ int main() {
     check_both(p, krylov_method::qmr);
     check_both(p, krylov_method::tfqmr);
     check_both(p, krylov_method::gmres, 10, 10, 20);        // whole restart cycles
+    check_both(p, krylov_method::gmres_right, 10, 10, 20);
+    check_both(p, krylov_method::fgmres, 10, 10, 20);
     check_both(p, krylov_method::bicgstab_ell, 2, 1, 3);
     check_both(p, krylov_method::bicgstab_ell, 4, 1, 2);
     check_both(p, krylov_method::idr_s, 4, 5, 10);          // whole cycles of s + 1
     for (const auto pc : {precond::jacobi, precond::ic0, precond::ilu0})
         check_both(p, krylov_method::cg, 0, 3, 5, pc);
+    for (const auto m : {krylov_method::gmres_right, krylov_method::fgmres})
+        check_both(p, m, 5, 5, 10, precond::ilu0);          // one applies M in each step, the other once more in a cycle
 
     check_both(tomography_3d(8), krylov_method::cg);        // matrix-free normal equations
 

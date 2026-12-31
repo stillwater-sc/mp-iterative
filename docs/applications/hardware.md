@@ -79,6 +79,10 @@ the ten problems `posit<48,2>` reached a residual 20 to 120 times below `cfloat<
    while BiCG and QMR [need 40 to 48](double-glazing-2d.md#how-few-bits-the-preconditioner-needs-depends-on-the-solver).
    And with the size of the problem: with IDR(4) each halving of the cells
    [takes about two bits more](double-glazing-2d.md#on-a-finer-grid-the-preconditioner-needs-more-bits-the-rest-of-the-solve-does-not).
+   Flexible GMRES [undoes most of the harm of rounded triangular solves](double-glazing-2d.md#flexible-gmres-forgives-a-rounded-solve-but-not-rounded-factors)
+   for a second basis that is as narrow as the engine: with 12 bits and a long restart it needs double's
+   iterations, or up to 15% more. And with the triangular solves in double
+   [all eight nonsymmetric solvers take 8-bit factors](double-glazing-2d.md#every-solver-takes-8-bit-factors-if-it-applies-them-in-double).
 2. **A 20- to 24-bit posit Krylov core** inside a 64-bit residual loop. `posit<24,2>` served nine of
    ten problems at a third of double's width, for 0.99 to 3.6 times the iterations.
 3. **An exact dot-product unit for 81-term rows**, for [elasticity](elasticity-3d.md). Its emulated
