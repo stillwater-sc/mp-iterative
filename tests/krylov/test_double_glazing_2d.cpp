@@ -207,25 +207,45 @@ struct wandering_precond final : any_precond<double> {
 };
 
 /// The identity, and NaN from call `good` on.
-struct broken_precond final : any_precond<double> {
-    using vector = mtl::vec::dense_vector<double>;
+template <typename Value>
+struct broken_precond final : any_precond<Value> {
+    using vector = mtl::vec::dense_vector<Value>;
     explicit broken_precond(int calls) : good(calls) {}
     mutable int good;
     void solve(vector& z, const vector& r) const override {
         const bool ok = good-- > 0;
-        for (std::size_t i = 0; i < r.size(); ++i) z(i) = ok ? r(i) : std::nan("");
+        for (std::size_t i = 0; i < r.size(); ++i) z(i) = ok ? r(i) : Value(std::nan(""));
     }
     void adjoint_solve(vector& z, const vector& r) const override { solve(z, r); }
 };
 
-/// The identity, but for a NaN in the last entry.
-struct hiding_precond final : any_precond<double> {
-    using vector = mtl::vec::dense_vector<double>;
+/// The identity, but for a NaN in the last entry of the first result.
+template <typename Value>
+struct hiding_precond final : any_precond<Value> {
+    using vector = mtl::vec::dense_vector<Value>;
+    mutable int calls = 0;
     void solve(vector& z, const vector& r) const override {
-        for (std::size_t i = 0; i < r.size(); ++i) z(i) = i + 1 < r.size() ? r(i) : std::nan("");
+        for (std::size_t i = 0; i < r.size(); ++i) z(i) = i + 1 < r.size() || calls > 0 ? r(i) : Value(std::nan(""));
+        ++calls;
     }
     void adjoint_solve(vector& z, const vector& r) const override { solve(z, r); }
 };
+
+/// A NaN of the preconditioner ends the solve, and x is what the last whole cycle left.
+template <typename Value>
+void broken_after(const application_problem& p, krylov_method m, const std::string& name) {
+    const auto solve = [&](int good, int max_iterations) {
+        return solve_nonsymmetric<Value>(p, {m, 5, 1e-8, max_iterations}, product<Value>, broken_precond<Value>{good});
+    };
+    const int cycle = m == krylov_method::gmres_right ? 6 : 5;   // calls of M: one more for the update of x
+    const auto start = std::vector<double>(p.n(), 0), first = solve(1000, 5).x;
+    check(first != start, name + " moves in its first cycle");
+    for (const int good : {0, 3, cycle - 1, cycle, cycle + 2}) {
+        const auto nan = solve(good, 100);
+        check(nan.error_code == 6 && nan.x == (good < cycle ? start : first),
+              name + " keeps its last solution when the preconditioner breaks after " + std::to_string(good) + " calls: error " + std::to_string(nan.error_code));
+    }
+}
 
 void flexible() {
     constexpr auto left = krylov_method::gmres, right = krylov_method::gmres_right, flex = krylov_method::fgmres;
@@ -293,17 +313,14 @@ void flexible() {
         const std::string name = krylov_name(m);
         const auto one = run(double_glazing_2d(1), m, 30);
         check(one.error_code == 0 && one.iterations == 1, name + " solves one equation in one step");
-        for (const int good : {0, 3, 5}) {   // 5: only the last call of gmres_right's first cycle fails
-            const auto nan = solve_nonsymmetric<double>(p, {m, 5, 1e-8, 100}, product<double>, broken_precond{good});
-            check(nan.error_code == 6 && std::all_of(nan.x.begin(), nan.x.end(), [](double v) { return std::isfinite(v); }),
-                  name + " keeps a NaN of the preconditioner out of x, after " + std::to_string(good) + " good calls: error " + std::to_string(nan.error_code));
-        }
+        broken_after<double>(p, m, name + " in double");
+        broken_after<posit32>(p, m, name + " in posit<32,2>");
         check(refuses([&] { run(p, m, 0); }), name + " refuses a restart of 0");
 
         // x = 1 with an unknown y that no equation has: a NaN there does not show in any product with A.
         application_problem gap{"gap", assembly(2, 2), {1, 0}, m};
         gap.A.add(0, 0, 1);
-        const auto hidden = solve_nonsymmetric<double>(gap, {m, 5, 1e-8, 50}, product<double>, hiding_precond{});
+        const auto hidden = solve_nonsymmetric<double>(gap, {m, 5, 1e-8, 50}, product<double>, hiding_precond<double>{});
         check(hidden.error_code == 6 && hidden.x[0] == 0 && hidden.x[1] == 0, name + " finds a NaN that A does not see: error " + std::to_string(hidden.error_code));
 
         // x + y = 1 and x + y = 0: no solution, and the Krylov space ends after one step.

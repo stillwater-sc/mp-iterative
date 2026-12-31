@@ -32,6 +32,19 @@
 namespace sw::mp_iterative {
 namespace detail {
 
+/// By its range, from both sides: posits order their NaR below every number.
+template <typename Value>
+bool is_finite(const Value& v) {
+    return std::numeric_limits<Value>::lowest() <= v && v <= std::numeric_limits<Value>::max();
+}
+
+template <typename Value>
+bool is_finite(const mtl::vec::dense_vector<Value>& v) {
+    for (std::size_t i = 0; i < v.size(); ++i)
+        if (!is_finite(v(i))) return false;
+    return true;
+}
+
 template <bool Flexible, typename Accumulator, typename LinearOp, typename Value, typename PC, typename Iter>
 int right_gmres(const LinearOp& A, mtl::vec::dense_vector<Value>& x, const mtl::vec::dense_vector<Value>& b, const PC& M,
                 Iter& iter, int restart) {
@@ -61,6 +74,10 @@ int right_gmres(const LinearOp& A, mtl::vec::dense_vector<Value>& x, const mtl::
             for (std::size_t i = 0; i <= m; ++i) H(i, k) = Value(0);
             vector& z = Z[Flexible ? k : 0];
             M.solve(z, V[k]);
+            if (!is_finite(z)) {   // here, since A may have an empty column that hides it
+                iter.fail(6, "gmres: M^-1 v is not finite");
+                return iter;
+            }
             mtl::itl::apply_operator<Accumulator>(A, z, w);
             for (std::size_t j = 0; j <= k; ++j) {
                 H(j, k) = mtl::dot<Accumulator, Value>(V[j], w);
@@ -79,9 +96,11 @@ int right_gmres(const LinearOp& A, mtl::vec::dense_vector<Value>& x, const mtl::
             stop = iter.finished(abs(g(k))) || invariant;   // the estimate; the true residual decides below
         }
 
-        // A NaN from M or A has ended the iteration with an error. It stays out of x.
-        using std::abs;
-        if (!(abs(g(k)) <= std::numeric_limits<Value>::max())) return iter;
+        // A NaN from A stays out of x.
+        if (!is_finite(g(k))) {
+            iter.fail(6, "gmres: the residual is not finite");
+            return iter;
+        }
 
         // R y = g. Only the last column of an invariant space can have a zero pivot: it is left out.
         std::size_t used = k;
@@ -98,8 +117,7 @@ int right_gmres(const LinearOp& A, mtl::vec::dense_vector<Value>& x, const mtl::
             for (std::size_t i = 0; i < n; ++i) w(i) += y(j) * basis[j](i);
         if constexpr (!Flexible) M.solve(Z[0], w);
         const vector& correction = Flexible ? w : Z[0];
-        // Not every NaN of M shows in the estimate: this M^-1 (V y) is new, and A may have an empty column.
-        if (!(mtl::two_norm(correction) <= std::numeric_limits<Value>::max())) {
+        if (!is_finite(correction)) {
             iter.fail(6, "gmres: the correction of x is not finite");
             return iter;
         }
