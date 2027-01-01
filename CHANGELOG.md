@@ -41,6 +41,18 @@ Format follows [Conventional Commits](https://www.conventionalcommits.org/).
 - `benchmark/nonsymmetric_solvers.hpp`: the eight solvers with the accumulator of A x and the preconditioner's type chosen at run time.
 - `benchmark/command_line.hpp` and `benchmark/accumulator_choice.hpp`: shared by the applications. `accumulating_operator` has a transpose.
 
+#### 3D reservoir application (epic #56)
+- `applications/krylov/reservoir_3d`: Darcy flow with five wells, with the rock's contrast, shale and wells, the number type, accumulators
+  and the precision of IC(0) on the command line, a trace, and eight studies. It reports the rate of each well.
+- It shows a converged solve that is wrong: with the shale closed and the wells ending above it, CG with IC(0) stops at 1e-8 with the pressure
+  below the shale 95% off. Drawn by `scripts/plot_reservoir.py`.
+- `benchmark/spe10.hpp`: `--spe10` solves on layers of SPE10 model 2, from the file `scripts/fetch_spe10.sh` fetches.
+- IC(0) can be computed in few bits too (`factor_ic0<F>`): that takes 12 to 16, storing 8, applying 24.
+- `benchmark/spd_application.hpp`: what the heat sink and the reservoir share, and `--scaled`, a solve scaled to a diagonal near 1. It does not
+  help posits here.
+- `darcy_flow` assembles any box of rock; `reservoir_3d(m)` is unchanged. `reference_solution` accepts a nearly singular system solved
+  to the rounding of its residual, and computes that residual in double-double, so it is as good where `long double` is `double`.
+
 #### Documentation site
 - Type names in tables stay on one line.
 

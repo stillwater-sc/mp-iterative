@@ -4,7 +4,7 @@
 // solve_application<T, Accumulator> casts the system to T, solves it with any
 // of MTL5's ten Krylov methods, and judges the answer against the double
 // system: the relative residual, and the error against a reference solution
-// obtained by iterative refinement with long double residuals.
+// obtained by iterative refinement with double-double residuals.
 
 #include <algorithm>
 #include <chrono>
@@ -33,6 +33,8 @@
 #include <mtl/operation/mult.hpp>
 #include <mtl/operation/operators.hpp>
 #include <mtl/operation/trans.hpp>
+
+#include <universal/number/dd/dd.hpp>
 
 #include <sw/mp_iterative/benchmark/application_problems.hpp>
 #include <sw/mp_iterative/flexible_gmres.hpp>
@@ -141,24 +143,25 @@ struct solve_outcome {
     std::vector<double> x;
 };
 
-/// rhs - A x for the double system, accumulated in long double.
-inline std::vector<double> double_residual(const application_problem& p, const std::vector<long double>& x,
-                                           const std::vector<double>& rhs) {
+/// rhs - A x for the double system, accumulated in X: long double, or dd where
+/// the digits must be there on every platform (long double can be double).
+template <typename X = long double>
+std::vector<double> double_residual(const application_problem& p, const std::vector<X>& x, const std::vector<double>& rhs) {
     std::vector<double> r(p.n());
     if (!p.normal_equations) {
         for (std::size_t i = 0; i < p.n(); ++i) {
-            long double s = rhs[i];
-            for (const auto& [j, v] : p.A.row(i)) s -= static_cast<long double>(v) * x[j];
+            X s(rhs[i]);
+            for (const auto& [j, v] : p.A.row(i)) s -= X(v) * x[j];
             r[i] = static_cast<double>(s);
         }
         return r;
     }
-    std::vector<long double> y(p.n());
-    for (std::size_t j = 0; j < p.n(); ++j) y[j] = rhs[j] - p.shift * x[j];
+    std::vector<X> y(p.n());
+    for (std::size_t j = 0; j < p.n(); ++j) y[j] = X(rhs[j]) - X(p.shift) * x[j];
     for (std::size_t i = 0; i < p.A.num_rows(); ++i) {
-        long double t = 0;
-        for (const auto& [j, v] : p.A.row(i)) t += static_cast<long double>(v) * x[j];
-        for (const auto& [j, v] : p.A.row(i)) y[j] -= static_cast<long double>(v) * t;
+        X t(0);
+        for (const auto& [j, v] : p.A.row(i)) t += X(v) * x[j];
+        for (const auto& [j, v] : p.A.row(i)) y[j] -= X(v) * t;
     }
     for (std::size_t j = 0; j < p.n(); ++j) r[j] = static_cast<double>(y[j]);
     return r;
@@ -317,28 +320,48 @@ refinement_outcome refine(const application_problem& p, double rtol, double inne
     }
 }
 
-/// Reference solution: double solves inside a long double residual loop, until
-/// the correction is at the last place of a double. Throws when a problem is
-/// too ill-conditioned for that to contract. Where long double is double
-/// (MSVC), it is only as good as double.
+namespace detail {
+/// Every equation of A x = b holds to a double's rounding of its own terms, so x
+/// is exact for a matrix that differs by no more than that in each entry. A norm
+/// would not do: it hides the equations with small coefficients.
+inline bool residual_is_rounding(const application_problem& p, const std::vector<sw::universal::dd>& x, const std::vector<double>& r) {
+    if (p.normal_equations) return false;   // r is that of A^T A x = A^T b
+    for (std::size_t i = 0; i < p.n(); ++i) {
+        double terms = std::abs(p.b[i]);
+        for (const auto& [j, a] : p.A.row(i)) terms += std::abs(a * static_cast<double>(x[j]));
+        if (!(std::abs(r[i]) <= std::numeric_limits<double>::epsilon() * terms)) return false;
+    }
+    return true;
+}
+} // namespace detail
+
+/// Reference solution: double solves inside a double-double residual loop, until
+/// the correction is at the last place of a double, or the residual that cannot
+/// be solved for is rounding in every equation, after corrections that were small already. Throws when a problem is
+/// too ill-conditioned for that to contract.
 inline std::vector<double> reference_solution(const application_problem& p, int max_iterations = 20000) {
-    std::vector<long double> x(p.n(), 0.0L);
+    std::vector<sw::universal::dd> x(p.n(), sw::universal::dd(0.0));
     double previous = std::numeric_limits<double>::infinity();
-    bool converged = false;
+    bool converged = false, limited = false;
+    double change = previous;
     for (int pass = 0; pass < 12; ++pass) {
         auto r = double_residual(p, x, p.b);
         remove_nullspace(p, r);   // symmetric: the range is orthogonal to the free constants
         if (norm2(r) == 0) { converged = true; break; }
+        // A residual that is only rounding can lie outside what a nearly singular
+        // matrix reaches, and then there is nothing left to solve for. Only a solve
+        // that did converge (previous) shows that no large error is left.
+        if (limited && previous <= 1e-6 && change <= 1e-9 && detail::residual_is_rounding(p, x, r)) { converged = true; break; }
         auto inner = solve_application<double>(p, p.method, p.param, p.pc, 1e-9, max_iterations, r);
-        if (inner.error_code != 0) break;
         auto& d = inner.x;
         remove_nullspace(p, d);
         std::vector<double> xd(p.n());
-        for (std::size_t i = 0; i < p.n(); ++i) { x[i] += d[i]; xd[i] = static_cast<double>(x[i]); }
-        const double change = relative(norm2(d), norm2(xd));
+        for (std::size_t i = 0; i < p.n(); ++i) { x[i] += sw::universal::dd(d[i]); xd[i] = static_cast<double>(x[i]); }
+        change = relative(norm2(d), norm2(xd));
+        if (inner.error_code != 0) { limited = true; continue; }
         // At the last place, or as far as double corrections go.
         if (change < 1e-15 || (change >= previous && change <= 1e-12)) { converged = true; break; }
-        if (!(change < previous)) break;
+        if (!(change < previous)) limited = true;
         previous = change;
     }
     if (!converged) throw std::runtime_error(p.name + ": the reference solution did not converge");
