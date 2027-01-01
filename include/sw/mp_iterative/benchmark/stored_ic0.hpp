@@ -44,6 +44,20 @@ struct ic0_factor {
     std::vector<int> exponents;
 };
 
+namespace detail {
+/// v in T. Throws std::runtime_error for a v beyond T's largest value, which a
+/// native conversion leaves undefined and a posit saturates. A small one may
+/// round to zero, but not on the diagonal.
+template <typename T>
+T factor_entry(double v, bool diagonal) {
+    if (!(std::abs(v) <= static_cast<double>(std::numeric_limits<T>::max()))) throw std::runtime_error("ic0: an entry is out of the type's range");
+    const T t(v);
+    if (diagonal && !(t > T(0))) throw std::runtime_error("ic0: a diagonal entry rounds to zero");
+    return t;
+}
+
+} // namespace detail
+
 /// IC(0), computed in F. Throws std::runtime_error at a pivot that is not positive.
 template <typename F = double>
 ic0_factor factor_ic0(const assembly& A, bool scaled) {
@@ -57,7 +71,7 @@ ic0_factor factor_ic0(const assembly& A, bool scaled) {
         }
     std::vector<F> values, diagonal;
     for (std::size_t i = 0; i < n; ++i) {
-        F pivot(std::ldexp(A.diagonal(i), 2 * L.exponents[i])), squares(0);
+        F pivot = detail::factor_entry<F>(std::ldexp(A.diagonal(i), 2 * L.exponents[i]), true), squares(0);
         const std::size_t first = L.columns.size();
         for (const auto& [j, a] : A.row(i)) {
             if (j >= i) break;
@@ -68,7 +82,7 @@ ic0_factor factor_ic0(const assembly& A, bool scaled) {
                 else if (L.columns[q] < L.columns[p]) ++q;
                 else sum += values[p++] * values[q++];
             }
-            const F v = (F(std::ldexp(a, L.exponents[i] + L.exponents[j])) - sum) / diagonal[j];
+            const F v = (detail::factor_entry<F>(std::ldexp(a, L.exponents[i] + L.exponents[j]), false) - sum) / diagonal[j];
             L.columns.push_back(j);
             values.push_back(v);
             squares += v * v;
@@ -83,21 +97,6 @@ ic0_factor factor_ic0(const assembly& A, bool scaled) {
     for (const F& v : diagonal) L.diagonal.push_back(static_cast<double>(v));
     return L;
 }
-
-namespace detail {
-
-/// v in T. Throws std::runtime_error for a v beyond T's largest value, which a
-/// native conversion leaves undefined and a posit saturates. A small one may
-/// round to zero, but not on the diagonal.
-template <typename T>
-T factor_entry(double v, bool diagonal) {
-    if (!(std::abs(v) <= static_cast<double>(std::numeric_limits<T>::max()))) throw std::runtime_error("ic0: the factor is out of the type's range");
-    const T t(v);
-    if (diagonal && !(t > T(0))) throw std::runtime_error("ic0: a diagonal entry rounds to zero");
-    return t;
-}
-
-} // namespace detail
 
 /// Rounds the stored values to T. Throws std::runtime_error when they do not fit.
 template <typename T>

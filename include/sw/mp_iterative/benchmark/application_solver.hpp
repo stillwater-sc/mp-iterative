@@ -334,27 +334,29 @@ inline bool residual_is_rounding(const application_problem& p, const std::vector
 
 /// Reference solution: double solves inside a long double residual loop, until
 /// the correction is at the last place of a double, or the residual that cannot
-/// be solved for is rounding in every equation. Throws when a problem is
+/// be solved for is rounding in every equation, after corrections that were small already. Throws when a problem is
 /// too ill-conditioned for that to contract. Where long double is double
 /// (MSVC), it is only as good as double.
 inline std::vector<double> reference_solution(const application_problem& p, int max_iterations = 20000) {
     std::vector<long double> x(p.n(), 0.0L);
     double previous = std::numeric_limits<double>::infinity();
     bool converged = false, limited = false;
+    double change = previous;
     for (int pass = 0; pass < 12; ++pass) {
         auto r = double_residual(p, x, p.b);
         remove_nullspace(p, r);   // symmetric: the range is orthogonal to the free constants
         if (norm2(r) == 0) { converged = true; break; }
         // A residual that is only rounding can lie outside what a nearly singular
-        // matrix reaches, and then there is nothing left to solve for.
-        if (limited && detail::residual_is_rounding(p, x, r)) { converged = true; break; }
+        // matrix reaches, and then there is nothing left to solve for. Only a solve
+        // that did converge (previous) shows that no large error is left.
+        if (limited && previous <= 1e-6 && change <= 1e-9 && detail::residual_is_rounding(p, x, r)) { converged = true; break; }
         auto inner = solve_application<double>(p, p.method, p.param, p.pc, 1e-9, max_iterations, r);
         auto& d = inner.x;
         remove_nullspace(p, d);
         std::vector<double> xd(p.n());
         for (std::size_t i = 0; i < p.n(); ++i) { x[i] += d[i]; xd[i] = static_cast<double>(x[i]); }
+        change = relative(norm2(d), norm2(xd));
         if (inner.error_code != 0) { limited = true; continue; }
-        const double change = relative(norm2(d), norm2(xd));
         // At the last place, or as far as double corrections go.
         if (change < 1e-15 || (change >= previous && change <= 1e-12)) { converged = true; break; }
         if (!(change < previous)) limited = true;

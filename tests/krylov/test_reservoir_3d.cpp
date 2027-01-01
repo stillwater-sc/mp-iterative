@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -108,6 +109,13 @@ void hidden_error() {
     bool right = true;
     try { right = std::abs(reference_solution(q, 1)[2] - 1) < 1e-9; } catch (const std::runtime_error&) {}
     check(right, "a reference solution is right or refused");
+    // Two blocks singular but for the last digit: one iteration a pass leaves a third of the error.
+    const double tiny = std::numeric_limits<double>::epsilon();
+    application_problem s{"blocks", assembly(4, 4), {1, 1, 1, 1}, krylov_method::cg, 0, precond::none};
+    for (const auto& [i, t] : {std::pair{0, tiny}, {2, 2 * tiny}}) { s.A.add(i, i, 1); s.A.add(i + 1, i + 1, 1 + t); s.A.add(i, i + 1, -1); s.A.add(i + 1, i, -1); }
+    right = true;
+    try { right = std::abs(reference_solution(s, 1)[3] * tiny - 1) < 1e-2; } catch (const std::runtime_error&) {}
+    check(right, "and so is one whose corrections are still large");
 
     const double loose = below(1e-8), tight = below(1e-13);
     std::printf("error below the closed barrier: %.2e at 1e-8, %.2e at 1e-13\n", loose, tight);
@@ -130,6 +138,9 @@ void preconditioners() {
         check(count(factor_ic0<posit<20, 2>>(p.A, scaled)) <= base * 1.2, "a factor computed in 20 bits");
     }
     check(refused<std::runtime_error>([&] { factor_ic0<posit<4, 0>>(p.A, true); }), "the breakdown in 4 bits is reported");
+    assembly large(1, 1);
+    large.add(0, 0, 1e100);
+    check(refused<std::runtime_error>([&] { factor_ic0<float>(large, false); }), "an entry that float cannot hold");
 }
 
 void scaled_solves() {

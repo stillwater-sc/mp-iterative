@@ -90,6 +90,8 @@ decades on the way. All the cases, in double to 1e-8, with the errors above and 
 **This is where low precision loses.** At 1e-8 all of these types are as wrong as double, and no more. Beyond it, 48 bits give four digits where double gives nine, and 40 bits
 give two at best. The injection rate, on the other hand, is right to 1e-6 in double at 1e-8 already: the wells do not feel the lower half. Whether the error matters depends on what you ask.
 
+At a contrast of 1e12 the lower half is cut off so well that even the program's reference solution, refined in extended precision, cannot be trusted: it says so and stops.
+
 The proper cure is to tell CG about the region: deflation, which takes the nearly constant vector of each isolated region out of the problem. MTL5 does not have it yet.
 
 ## What each number type achieves
