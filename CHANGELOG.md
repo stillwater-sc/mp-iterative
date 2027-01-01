@@ -51,7 +51,7 @@ Format follows [Conventional Commits](https://www.conventionalcommits.org/).
 - `benchmark/spd_application.hpp`: what the heat sink and the reservoir share, and `--scaled`, a solve scaled to a diagonal near 1. It does not
   help posits here.
 - `darcy_flow` assembles any box of rock; `reservoir_3d(m)` is unchanged. `reference_solution` accepts a nearly singular system solved
-  to the rounding of its residual.
+  to the rounding of its residual, and computes that residual in double-double, so it is as good where `long double` is `double`.
 
 #### Documentation site
 - Type names in tables stay on one line.

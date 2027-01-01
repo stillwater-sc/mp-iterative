@@ -9,6 +9,7 @@
 #include <fstream>
 #include <iostream>
 #include <limits>
+#include <random>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -89,6 +90,9 @@ void rocks() {
     check(refused([] { darcy_flow({.cells = {2, 2, 2}, .k = {1, 1}}); }), "too few permeabilities");
     check(refused([] { darcy_flow({.cells = {2, 1, 1}, .k = {1e200, 1e200}}); }), "products out of range");
     check(refused([] { darcy_flow({.cells = {1, 1, 1}, .k = {1e-300}}, {.well = 1e-100}); }), "a well that rounds to nothing");
+    check(refused([] { darcy_flow({.cells = {3, 3, 1}, .k = std::vector<double>(9, 1.0)}, {.well = 1e-20}); }), "a well that the rock's coefficients swallow");
+    const auto half = std::size_t(1) << (std::numeric_limits<std::size_t>::digits - 1);
+    check(refused([&] { darcy_flow({.cells = {half + 1, 2, 1}, .k = {1, 1}}); }), "a number of cells that wraps around");
 }
 
 // Cut off below the barrier, the pressure there hardly shows in the residual:
@@ -163,7 +167,8 @@ void scaled_solves() {
 
 // A file of 2 x 1 x 3 cells in the layout of spe_perm.dat.
 void spe10_files() {
-    const auto file = std::filesystem::temp_directory_path() / "mp_iterative_test_reservoir_3d.dat";
+    std::random_device any;   // tests in two build trees can run at once
+    const auto file = std::filesystem::temp_directory_path() / ("mp_iterative_test_reservoir_3d_" + std::to_string(any()) + "_" + std::to_string(any()) + ".dat");
     const auto write = [&](const std::string& text) { std::ofstream(file) << text; };
     const auto read = [&](std::size_t first, std::size_t last) { return read_spe10(file.string(), first, last, {2, 1, 3}); };
     write("1 2 3 4\n5 6\n  1 2 3 4 5 6 \n .1 .2 .3 .4 .5 .6\n");

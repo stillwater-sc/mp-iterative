@@ -16,6 +16,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <limits>
 #include <map>
 #include <random>
 #include <stdexcept>
@@ -275,7 +276,8 @@ struct reservoir {
 inline reservoir darcy_flow(const rock& r, const five_spot& w = {}) {
     const detail::grid3 g{r.cells[0], r.cells[1], r.cells[2]};
     const auto& kv = r.k_vertical.empty() ? r.k : r.k_vertical;
-    if (g.size() == 0 || r.k.size() != g.size() || kv.size() != g.size()) throw std::invalid_argument("reservoir: a permeability for every cell");
+    const auto most = std::numeric_limits<std::size_t>::max();
+    if (g.nx == 0 || g.ny == 0 || g.nz == 0 || g.nx > most / g.ny || g.nx * g.ny > most / g.nz || r.k.size() != g.size() || kv.size() != g.size()) throw std::invalid_argument("reservoir: a permeability for every cell");
     const auto positive = [](double v) { return v > 0 && std::isfinite(v); };
     if (!std::all_of(r.k.begin(), r.k.end(), positive) || !std::all_of(kv.begin(), kv.end(), positive) ||
         !std::all_of(r.size.begin(), r.size.end(), positive) || !positive(r.anisotropy) || !positive(w.well))
@@ -301,8 +303,10 @@ inline reservoir darcy_flow(const rock& r, const five_spot& w = {}) {
             const std::size_t i = g(x, y, z);
             const auto c = at(x, y, z);
             const double t = w.well * dz * r.k[i], pressure = w.pressure ? w.pressure(c[0], c[1], c[2]) : v == 0 ? 1.0 : 0.0;
-            if (!positive(t)) throw std::invalid_argument("reservoir: a well is out of range");
+            const double rock_only = p.A.diagonal(i);
             p.A.add(i, i, t);
+            // A well that rounding loses leaves the matrix singular.
+            if (!positive(t) || !(p.A.diagonal(i) > rock_only)) throw std::invalid_argument("reservoir: a well is out of range");
             p.b[i] += t * pressure;
             out.wells[v].push_back({i, t, pressure});
         }

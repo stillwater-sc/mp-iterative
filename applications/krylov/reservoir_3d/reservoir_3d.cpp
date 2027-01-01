@@ -258,6 +258,7 @@ int main(int argc, char* argv[]) try {
     for (const auto& name : {factor, store, work})
         if (!name.empty()) with_ic0_type(name, []<typename T>() {});
     with_type(type, [&]<typename T>() {
+        if (cl.text("--study") == "cost") return;   // it checks them against the types it runs
         for (const auto& name : {matvec, dot}) with_accumulator<T>(name, []<typename>() {});
     });
     const double drop = cl.number("--drop"), viscosity = cl.number("--viscosity");
