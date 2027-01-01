@@ -22,3 +22,7 @@ add_subdirectory(krylov/heat_sink_2d)
 # 2D double glazing (epic #55): eight solvers for a nonsymmetric system, in a
 # choice of number types, accumulators and preconditioner precisions.
 add_subdirectory(krylov/double_glazing_2d)
+
+# 3D reservoir (epic #56): CG with IC(0) on rock whose permeability varies by ten
+# decades, synthetic or that of SPE10, in a choice of number types.
+add_subdirectory(krylov/reservoir_3d)

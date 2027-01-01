@@ -16,8 +16,9 @@ A preconditioned Krylov method uses numbers in four roles, and they need not sha
 
 The preconditioner's role splits once more. On the [heat sink](heat-sink-2d.md#how-few-bits-does-the-preconditioner-need), an IC(0) factor
 *stored* in 8 bits costs no iterations, if the matrix is first scaled by powers of two and the triangular solves run in `float`; in `posit<24,2>` they cost up to 7% more. *Applied* in 16 bits it
-costs a quarter more, and in 8 bits most of its gain. So the first thing to narrow is the memory, not the arithmetic. This was
-measured on one problem; the other three with IC(0) or ILU(0) are still to do.
+costs a quarter more, and in 8 bits most of its gain. So the first thing to narrow is the memory, not the arithmetic. The
+[reservoir](reservoir-3d.md#how-few-bits-does-the-preconditioner-need) agrees: 8 bits to store, 24 to apply, and 12 to 16 to *compute* the
+factor, below which its pivots break down. ILU(0) on the [recirculating flow](double-glazing-2d.md) was measured with one type for everything; the semiconductor is still to do.
 
 ## Data moved
 

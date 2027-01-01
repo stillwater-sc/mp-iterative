@@ -1,12 +1,13 @@
 #pragma once
-// mp-iterative benchmarking -- IC(0) with the factor stored in one precision
-// and applied in another.
+// mp-iterative benchmarking -- IC(0) factored, stored and applied in three
+// precisions.
 //
 // An incomplete Cholesky factor costs memory traffic, which its storage format
 // sets, and arithmetic, which the format of the two substitutions sets. MTL5's
 // ic_0<T> uses T for both. Here they are chosen apart:
 //
-//   auto L = factor_ic0(A, true);          // in double, on the scaled matrix
+//   auto L = factor_ic0(A, true);          // in double, on the scaled matrix;
+//                                          // factor_ic0<float> does it in float
 //   round_factor<posit<8, 1>>(L);          // the values that format can hold
 //   const ic0_solver<float> M(L);          // how it is applied
 //
@@ -43,8 +44,9 @@ struct ic0_factor {
     std::vector<int> exponents;
 };
 
-/// IC(0) in double. Throws std::runtime_error at a pivot that is not positive.
-inline ic0_factor factor_ic0(const assembly& A, bool scaled) {
+/// IC(0), computed in F. Throws std::runtime_error at a pivot that is not positive.
+template <typename F = double>
+ic0_factor factor_ic0(const assembly& A, bool scaled) {
     const std::size_t n = A.num_rows();
     ic0_factor L;
     L.exponents.assign(n, 0);
@@ -53,28 +55,32 @@ inline ic0_factor factor_ic0(const assembly& A, bool scaled) {
             if (!(A.diagonal(i) > 0)) throw std::runtime_error("ic0: a diagonal entry is not positive");
             L.exponents[i] = -static_cast<int>(std::lround(std::log2(A.diagonal(i)) / 2));
         }
+    std::vector<F> values, diagonal;
     for (std::size_t i = 0; i < n; ++i) {
-        double pivot = std::ldexp(A.diagonal(i), 2 * L.exponents[i]), squares = 0;
+        F pivot(std::ldexp(A.diagonal(i), 2 * L.exponents[i])), squares(0);
         const std::size_t first = L.columns.size();
         for (const auto& [j, a] : A.row(i)) {
             if (j >= i) break;
             // Rows i and j of L, both in order: the products of their common columns.
-            double sum = 0;
+            F sum(0);
             for (std::size_t p = first, q = L.starts[j]; p < L.columns.size() && q < L.starts[j + 1];) {
                 if (L.columns[p] < L.columns[q]) ++p;
                 else if (L.columns[q] < L.columns[p]) ++q;
-                else sum += L.values[p++] * L.values[q++];
+                else sum += values[p++] * values[q++];
             }
-            const double v = (std::ldexp(a, L.exponents[i] + L.exponents[j]) - sum) / L.diagonal[j];
+            const F v = (F(std::ldexp(a, L.exponents[i] + L.exponents[j])) - sum) / diagonal[j];
             L.columns.push_back(j);
-            L.values.push_back(v);
+            values.push_back(v);
             squares += v * v;
         }
         pivot -= squares;
-        if (!(pivot > 0)) throw std::runtime_error("ic0: a pivot is not positive");
-        L.diagonal.push_back(std::sqrt(pivot));
+        if (!(pivot > F(0))) throw std::runtime_error("ic0: a pivot is not positive");
+        using std::sqrt;
+        diagonal.push_back(sqrt(pivot));
         L.starts.push_back(L.columns.size());
     }
+    for (const F& v : values) L.values.push_back(static_cast<double>(v));
+    for (const F& v : diagonal) L.diagonal.push_back(static_cast<double>(v));
     return L;
 }
 

@@ -14,7 +14,7 @@ applications are tracked in the epics linked from each page.
 |---|---|---|---|
 | [2D heat sink](heat-sink-2d.md) | SPD | CG | material contrast |
 | [2D recirculating flow](double-glazing-2d.md) | nonsymmetric | eight solvers compared | nonnormality, near-breakdowns |
-| [3D reservoir](reservoir-3d.md) | SPD, ten decades | CG + IC(0) | a small residual hides a large error |
+| [3D reservoir](reservoir-3d.md) | SPD, ten decades | CG + IC(0) | a converged residual can hide a region that is 95% wrong |
 | [3D elasticity](elasticity-3d.md) | SPD, 81 per row | CG | cancellation in long sums |
 | [3D pressure projection](pressure-projection-3d.md) | singular | CG | drift along the null space |
 | [3D Stokes flow](stokes-3d.md) | symmetric indefinite | MINRES | saddle point |

@@ -318,7 +318,8 @@ refinement_outcome refine(const application_problem& p, double rtol, double inne
 }
 
 /// Reference solution: double solves inside a long double residual loop, until
-/// the correction is at the last place of a double. Throws when a problem is
+/// the correction is at the last place of a double, or the residual is rounding
+/// and the correction below 1e-11. Throws when a problem is
 /// too ill-conditioned for that to contract. Where long double is double
 /// (MSVC), it is only as good as double.
 inline std::vector<double> reference_solution(const application_problem& p, int max_iterations = 20000) {
@@ -330,9 +331,15 @@ inline std::vector<double> reference_solution(const application_problem& p, int 
         remove_nullspace(p, r);   // symmetric: the range is orthogonal to the free constants
         if (norm2(r) == 0) { converged = true; break; }
         auto inner = solve_application<double>(p, p.method, p.param, p.pc, 1e-9, max_iterations, r);
-        if (inner.error_code != 0) break;
         auto& d = inner.x;
         remove_nullspace(p, d);
+        if (inner.error_code != 0) {
+            // A residual that is only rounding can lie outside what a nearly singular
+            // matrix reaches. What is left to correct is then as small as this.
+            std::vector<double> xd(x.begin(), x.end());
+            converged = pass > 0 && norm2(r) <= 1e-15 * norm2(p.b) && norm2(d) <= 1e-11 * norm2(xd);
+            break;
+        }
         std::vector<double> xd(p.n());
         for (std::size_t i = 0; i < p.n(); ++i) { x[i] += d[i]; xd[i] = static_cast<double>(x[i]); }
         const double change = relative(norm2(d), norm2(xd));

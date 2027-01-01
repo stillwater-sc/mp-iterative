@@ -46,3 +46,7 @@ mpiterative_add_test(test_double_glazing_2d)
 if(NOT MSVC)
 	target_compile_options(test_double_glazing_2d PRIVATE -ffp-contract=off)
 endif()
+
+# The reservoir application (epic #56): the rock and the flow through it, IC(0)
+# computed in few bits, scaled solves and the SPE10 reader.
+mpiterative_add_test(test_reservoir_3d)

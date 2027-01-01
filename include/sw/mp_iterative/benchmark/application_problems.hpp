@@ -14,6 +14,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <map>
 #include <random>
@@ -223,15 +224,110 @@ inline application_problem double_glazing_2d(std::size_t m, double eps = 1.0 / 2
 
 // --- 3. 3D reservoir: Darcy flow through layered, channelled rock ---
 
-/// Harmonic-mean transmissibilities over a permeability field that spans about
-/// ten decades; an injector and four producers at fixed pressure. SPD, 7-point.
-inline application_problem reservoir_3d(std::size_t m) {
+/// Permeability (mD) in a box of cells, x fastest and z downwards.
+struct rock {
+    std::array<std::size_t, 3> cells{};
+    std::vector<double> k{};                 ///< horizontal
+    std::vector<double> k_vertical{};        ///< when empty, k
+    double anisotropy = 1;                   ///< multiplies the vertical one
+    std::array<double, 3> size{1, 1, 1};     ///< of a cell
+
+    std::size_t n() const { return cells[0] * cells[1] * cells[2]; }
+};
+
+enum class shale { hole, closed, none };
+
+/// The synthetic geology: random layers, winding sand channels, and a barrier
+/// of shale across the middle. Its cells are random numbers, so a finer grid is
+/// another reservoir of the same kind, not the same one in more detail.
+struct reservoir_params {
+    double contrast = 0;            ///< largest over smallest permeability; 0 keeps the one drawn, about 1e8 to 1e10
+    double vertical = 0.1;          ///< vertical over horizontal permeability
+    shale barrier = shale::hole;
+    bool upper_wells = false;       ///< the wells end at the barrier, not at the bottom
+    std::uint32_t seed = 7;
+};
+
+/// Five wells in a box of rock: an injector in the middle, producers in the corners.
+struct five_spot {
+    double well = 1;                ///< transmissibility of a well cell, over k times the cell's height
+    std::size_t depth = 0;          ///< layers the wells reach; 0 is all
+    /// When set, flow per volume at (x, y, z), and the pressure in the wells
+    /// there, in place of 1 in the injector and 0 in the producers.
+    std::function<double(double, double, double)> source{}, pressure{};
+};
+
+struct reservoir {
+    struct perforation { std::size_t cell; double transmissibility, pressure; };
+    application_problem problem;
+    std::array<std::vector<perforation>, 5> wells;   ///< the injector first
+
+    /// Flow from well w into the rock at pressures x; negative for a producer.
+    double rate(std::size_t w, const std::vector<double>& x) const {
+        long double q = 0;
+        for (const auto& p : wells.at(w)) q += static_cast<long double>(p.transmissibility) * (p.pressure - static_cast<long double>(x[p.cell]));
+        return static_cast<double>(q);
+    }
+};
+
+/// -div(K grad p) = q with no flow through the sides of the box. SPD, 7-point,
+/// harmonic means at the faces.
+inline reservoir darcy_flow(const rock& r, const five_spot& w = {}) {
+    const detail::grid3 g{r.cells[0], r.cells[1], r.cells[2]};
+    const auto& kv = r.k_vertical.empty() ? r.k : r.k_vertical;
+    if (g.size() == 0 || r.k.size() != g.size() || kv.size() != g.size()) throw std::invalid_argument("reservoir: a permeability for every cell");
+    const auto positive = [](double v) { return v > 0 && std::isfinite(v); };
+    if (!std::all_of(r.k.begin(), r.k.end(), positive) || !std::all_of(kv.begin(), kv.end(), positive) ||
+        !std::all_of(r.size.begin(), r.size.end(), positive) || !positive(r.anisotropy) || !positive(w.well))
+        throw std::invalid_argument("reservoir: permeabilities and sizes must be positive");
+
+    reservoir out{{"reservoir_3d", assembly(g.size(), g.size()), std::vector<double>(g.size(), 0.0), krylov_method::cg, 0, precond::ic0}, {}};
+    auto& p = out.problem;
+    const auto [dx, dy, dz] = r.size;
+    const std::array<double, 3> shape{dy * dz / dx, dx * dz / dy, r.anisotropy * (dx * dy / dz)};
+    detail::for_each_face(g, [&](auto a, auto b, int d) {
+        const std::size_t i = g(a[0], a[1], a[2]), j = g(b[0], b[1], b[2]);
+        const auto& k = d == 2 ? kv : r.k;
+        const double t = shape[d] * 2 * k[i] * k[j] / (k[i] + k[j]);
+        if (!positive(t)) throw std::invalid_argument("reservoir: the matrix is out of range");
+        p.A.add(i, i, t); p.A.add(j, j, t); p.A.add(i, j, -t); p.A.add(j, i, -t);
+    });
+    const auto at = [&](std::size_t x, std::size_t y, std::size_t z) { return std::array{(x + 0.5) * dx, (y + 0.5) * dy, (z + 0.5) * dz}; };
+    const std::size_t depth = w.depth == 0 ? g.nz : std::min(w.depth, g.nz), ex = g.nx - 1, ey = g.ny - 1;
+    const std::array<std::array<std::size_t, 2>, 5> places{{{g.nx / 2, g.ny / 2}, {0, 0}, {ex, 0}, {0, ey}, {ex, ey}}};
+    for (std::size_t v = 0; v < places.size(); ++v)
+        for (std::size_t z = 0; z < depth; ++z) {
+            const auto [x, y] = places[v];
+            const std::size_t i = g(x, y, z);
+            const auto c = at(x, y, z);
+            const double t = w.well * dz * r.k[i], pressure = w.pressure ? w.pressure(c[0], c[1], c[2]) : v == 0 ? 1.0 : 0.0;
+            p.A.add(i, i, t);
+            p.b[i] += t * pressure;
+            out.wells[v].push_back({i, t, pressure});
+        }
+    if (w.source)
+        for (std::size_t z = 0; z < g.nz; ++z)
+            for (std::size_t y = 0; y < g.ny; ++y)
+                for (std::size_t x = 0; x < g.nx; ++x) {
+                    const auto c = at(x, y, z);
+                    p.b[g(x, y, z)] += dx * dy * dz * w.source(c[0], c[1], c[2]);
+                }
+    for (std::size_t i = 0; i < p.n(); ++i)
+        if (!std::isfinite(p.A.diagonal(i)) || !std::isfinite(p.b[i])) throw std::invalid_argument("reservoir: the system is out of range");
+    p.grid = r.cells;
+    return out;
+}
+
+inline rock reservoir_rock(std::size_t m, const reservoir_params& s = {}) {
+    if (m == 0) throw std::invalid_argument("reservoir: needs cells");
+    if (!(s.contrast == 0 || (s.contrast >= 1 && std::isfinite(s.contrast)))) throw std::invalid_argument("reservoir: the contrast must be at least 1");
     const detail::grid3 g{m, m, m};
-    std::mt19937 gen(7);
+    std::mt19937 gen(s.seed);
     const auto normal = [&gen] {   // Box-Muller, the same on every standard library
         const double u = (gen() + 1.0) / 4294967297.0, v = gen() / 4294967296.0;
         return std::sqrt(-2 * std::log(u)) * std::cos(2 * pi * v);
     };
+    constexpr double sand = 7, tight = -12;   // log mD
     std::vector<double> k(g.size());
     for (std::size_t z = 0; z < m; ++z) {
         const double layer = 2.5 * normal();
@@ -239,30 +335,26 @@ inline application_problem reservoir_3d(std::size_t m) {
             for (std::size_t x = 0; x < m; ++x) {
                 double lk = layer + 1.5 * normal();
                 const double c = 0.5 * m + 0.25 * m * std::sin(2 * pi * x / m + 0.5 * z);
-                if (z % 4 < 2 && std::abs(y - c) < 1.0) lk = 7;                        // sand channel
-                if (z == m / 2 && !(x < m / 4 && y < m / 4)) lk = -12;                 // shale barrier
-                k[g(x, y, z)] = std::exp(lk);
+                if (z % 4 < 2 && std::abs(y - c) < 1.0) lk = sand;                     // channel
+                const bool hole = s.barrier == shale::hole && x < m / 4 && y < m / 4;
+                if (z == m / 2 && s.barrier != shale::none && !hole) lk = tight;
+                k[g(x, y, z)] = lk;
             }
     }
-    application_problem p{"reservoir_3d", assembly(g.size(), g.size()),
-                          std::vector<double>(g.size(), 0.0), krylov_method::cg, 0, precond::ic0};
-    detail::for_each_face(g, [&](auto a, auto b, int d) {
-        const std::size_t r = g(a[0], a[1], a[2]), s = g(b[0], b[1], b[2]);
-        const double t = (d == 2 ? 0.1 : 1.0) * 2 * k[r] * k[s] / (k[r] + k[s]);
-        p.A.add(r, r, t); p.A.add(s, s, t); p.A.add(r, s, -t); p.A.add(s, r, -t);
-    });
-    const auto well = [&](std::size_t x, std::size_t y, double pressure) {
-        for (std::size_t z = 0; z < m; ++z) {
-            const std::size_t r = g(x, y, z);
-            p.A.add(r, r, k[r]);
-            p.b[r] += k[r] * pressure;
-        }
-    };
-    well(m / 2, m / 2, 1.0);
-    well(0, 0, 0.0); well(m - 1, 0, 0.0); well(0, m - 1, 0.0); well(m - 1, m - 1, 0.0);
-    p.grid = {m, m, m};
-    return p;
+    if (s.contrast > 0) {
+        const auto [lo, hi] = std::minmax_element(k.begin(), k.end());
+        const double top = *hi, stretch = top > *lo ? std::log(s.contrast) / (top - *lo) : 0;
+        for (double& lk : k) lk = sand + stretch * (lk - top);
+    }
+    for (double& lk : k) lk = std::exp(lk);
+    return {.cells = {m, m, m}, .k = std::move(k), .anisotropy = s.vertical};
 }
+
+inline reservoir reservoir_case(std::size_t m, const reservoir_params& s = {}) {
+    return darcy_flow(reservoir_rock(m, s), {.depth = s.upper_wells ? std::max<std::size_t>(1, m / 2) : 0});
+}
+
+inline application_problem reservoir_3d(std::size_t m, const reservoir_params& s = {}) { return reservoir_case(m, s).problem; }
 
 // --- 4. 3D elasticity: a loaded cantilever ---
 
