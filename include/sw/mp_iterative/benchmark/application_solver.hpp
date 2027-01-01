@@ -317,35 +317,47 @@ refinement_outcome refine(const application_problem& p, double rtol, double inne
     }
 }
 
+namespace detail {
+/// Every equation of A x = b holds to a double's rounding of its own terms, so x
+/// is exact for a matrix that differs by no more than that in each entry. A norm
+/// would not do: it hides the equations with small coefficients.
+inline bool residual_is_rounding(const application_problem& p, const std::vector<long double>& x, const std::vector<double>& r) {
+    if (p.normal_equations) return false;   // r is that of A^T A x = A^T b
+    for (std::size_t i = 0; i < p.n(); ++i) {
+        long double terms = std::abs(static_cast<long double>(p.b[i]));
+        for (const auto& [j, a] : p.A.row(i)) terms += std::abs(a * x[j]);
+        if (!(std::abs(r[i]) <= std::numeric_limits<double>::epsilon() * terms)) return false;
+    }
+    return true;
+}
+} // namespace detail
+
 /// Reference solution: double solves inside a long double residual loop, until
-/// the correction is at the last place of a double, or the residual is rounding
-/// and the correction below 1e-11. Throws when a problem is
+/// the correction is at the last place of a double, or the residual that cannot
+/// be solved for is rounding in every equation. Throws when a problem is
 /// too ill-conditioned for that to contract. Where long double is double
 /// (MSVC), it is only as good as double.
 inline std::vector<double> reference_solution(const application_problem& p, int max_iterations = 20000) {
     std::vector<long double> x(p.n(), 0.0L);
     double previous = std::numeric_limits<double>::infinity();
-    bool converged = false;
+    bool converged = false, limited = false;
     for (int pass = 0; pass < 12; ++pass) {
         auto r = double_residual(p, x, p.b);
         remove_nullspace(p, r);   // symmetric: the range is orthogonal to the free constants
         if (norm2(r) == 0) { converged = true; break; }
+        // A residual that is only rounding can lie outside what a nearly singular
+        // matrix reaches, and then there is nothing left to solve for.
+        if (limited && detail::residual_is_rounding(p, x, r)) { converged = true; break; }
         auto inner = solve_application<double>(p, p.method, p.param, p.pc, 1e-9, max_iterations, r);
         auto& d = inner.x;
         remove_nullspace(p, d);
-        if (inner.error_code != 0) {
-            // A residual that is only rounding can lie outside what a nearly singular
-            // matrix reaches. What is left to correct is then as small as this.
-            std::vector<double> xd(x.begin(), x.end());
-            converged = pass > 0 && norm2(r) <= 1e-15 * norm2(p.b) && norm2(d) <= 1e-11 * norm2(xd);
-            break;
-        }
         std::vector<double> xd(p.n());
         for (std::size_t i = 0; i < p.n(); ++i) { x[i] += d[i]; xd[i] = static_cast<double>(x[i]); }
+        if (inner.error_code != 0) { limited = true; continue; }
         const double change = relative(norm2(d), norm2(xd));
         // At the last place, or as far as double corrections go.
         if (change < 1e-15 || (change >= previous && change <= 1e-12)) { converged = true; break; }
-        if (!(change < previous)) break;
+        if (!(change < previous)) limited = true;
         previous = change;
     }
     if (!converged) throw std::runtime_error(p.name + ": the reference solution did not converge");

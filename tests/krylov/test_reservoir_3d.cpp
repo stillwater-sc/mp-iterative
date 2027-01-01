@@ -38,9 +38,11 @@ const spd_options with_ic0{.pc = precond::ic0, .rtol = 1e-10, .max_iterations = 
 double error_against_known_solution(std::size_t m) {
     const double h = 1.0 / m;
     const auto exact = [](double x, double y, double z) { return std::cos(pi * x) * std::cos(pi * y) * std::cos(pi * z); };
-    const rock r{.cells = {m, m, m}, .k = std::vector<double>(m * m * m, 1.0), .anisotropy = 0.1, .size = {h, h, h}};
-    const auto p = darcy_flow(r, {.source = [&](double x, double y, double z) { return 2.1 * pi * pi * exact(x, y, z); }, .pressure = exact}).problem;
-    const auto x = solve_spd<double>(p, with_ic0).x;
+    const rock box{.cells = {m, m, m}, .k = std::vector<double>(m * m * m, 1.0), .anisotropy = 0.1, .size = {h, h, h}};
+    const auto p = darcy_flow(box, {.source = [&](double x, double y, double z) { return 2.1 * pi * pi * exact(x, y, z); }, .pressure = exact}).problem;
+    const auto r = solve_spd<double>(p, with_ic0);
+    const auto& x = r.x;
+    check(r.error_code == 0 && std::all_of(x.begin(), x.end(), [](double v) { return std::isfinite(v); }), "the known solution converges");
     double e = 0;
     for (std::size_t i = 0; i < p.n(); ++i) e = std::max(e, std::abs(x[i] - exact((i % m + 0.5) * h, (i / m % m + 0.5) * h, (i / (m * m) + 0.5) * h)));
     return e;
@@ -85,6 +87,7 @@ void rocks() {
     check(refused([] { reservoir_3d(4, {.vertical = 0}); }), "no vertical permeability");
     check(refused([] { darcy_flow({.cells = {2, 2, 2}, .k = {1, 1}}); }), "too few permeabilities");
     check(refused([] { darcy_flow({.cells = {2, 1, 1}, .k = {1e200, 1e200}}); }), "products out of range");
+    check(refused([] { darcy_flow({.cells = {1, 1, 1}, .k = {1e-300}}, {.well = 1e-100}); }), "a well that rounds to nothing");
 }
 
 // Cut off below the barrier, the pressure there hardly shows in the residual:
@@ -99,6 +102,13 @@ void hidden_error() {
         for (std::size_t i = p.n() / 2; i < p.n(); ++i) { e += std::pow(r.x[i] - reference[i], 2); n += std::pow(reference[i], 2); }
         return std::sqrt(e / n);
     };
+    // The reference itself must not be fooled: here the third unknown hardly shows.
+    application_problem q{"hidden", assembly(3, 3), {1, 1e-32, 1e-40}, krylov_method::cg, 0, precond::none};
+    for (const auto& [i, v] : {std::pair{0, 1.0}, {1, 1e-20}, {2, 1e-40}}) q.A.add(i, i, v);
+    bool right = true;
+    try { right = std::abs(reference_solution(q, 1)[2] - 1) < 1e-9; } catch (const std::runtime_error&) {}
+    check(right, "a reference solution is right or refused");
+
     const double loose = below(1e-8), tight = below(1e-13);
     std::printf("error below the closed barrier: %.2e at 1e-8, %.2e at 1e-13\n", loose, tight);
     check(loose > 0.1, "a small residual hides the error below the barrier");

@@ -195,7 +195,19 @@ here follow Peaceman's formula with a radius of 0.1 m. In double, with IC(0), to
 
 The channels decide everything: in layers 36 to 40 two of the producers get next to nothing. The number types on those five layers:
 
-@SPE@
+| type | iterations to 1e-8 | lowest residual | error in the pressures | error in the rate |
+|---|---|---|---|---|
+| `float` | not reached | 9.2e-5 | 7.9e-4 | 4.7e-4 |
+| `posit<32,2>` | not reached | 8.3e-6 | 6.0e-4 | 5.1e-5 |
+| `cfloat<40,8>` | not reached | 1.2e-7 | 5.5e-6 | 5.3e-7 |
+| `posit<40,2>` | not reached | 1.7e-8 | 1.4e-6 | 3.9e-7 |
+| `cfloat<48,11>` | 866 | 7.9e-9 | 4.6e-7 | 1.9e-7 |
+| `posit<48,2>` | 861 | 1.4e-10 | 4.3e-7 | 1.1e-9 |
+| `takum<48>` | 862 | 1.7e-10 | 4.0e-7 | 1.2e-9 |
+| `double` | 856 | 6.4e-14 | 4.3e-7 | 4.9e-11 |
+
+**On real rock 40 bits no longer suffice.** `posit<40,2>` just misses, and `cfloat<48,11>` passes with nothing to spare, while the 48-bit posit and takum still have
+almost two decades. The errors are at the tolerance, or where the type gives up. Scaling changes the floor of `posit<32,2>` only to 6.6e-6, and its error to 1.0e-4.
 
 On these layers the diagonal takes 3,161 iterations in double, and CG without a preconditioner has not converged after 100,000.
 
@@ -273,7 +285,23 @@ counts and 25% added for the model's known bias. See [the cost model](cost-model
 | 32,768 | 542 | 732.6 M | 48 s | 49 s | 2 min |
 | 262,144 | 680 | 7.4 G | 8 min | 8 min | 20 min |
 
-@COST@
+The application measures the speed of a type first and then sets the estimate next to the measured time (`--study cost`). Here each run had a pinned core and nothing is added for bias:
+
+| unknowns | type | iterations | estimated | measured | measured / estimated |
+|---|---|---|---|---|---|
+| 4,096 | `posit<48,2>` | 135 | 1.2 s | 1.5 s | 1.21 |
+| 4,096 | `cfloat<48,11>` | 136 | 1.2 s | 1.3 s | 1.05 |
+| 4,096 | `takum<48>` | 136 | 0.33 s | 0.54 s | 1.60 |
+| 32,768 | `posit<48,2>` | 548 | 42 s | 51 s | 1.21 |
+| 32,768 | `cfloat<48,11>` | 549 | 42 s | 44 s | 1.05 |
+| 32,768 | `takum<48>` | 543 | 11 s | 17 s | 1.55 |
+| 262,144 | `posit<48,2>` | 680 | 6.9 min | 8.6 min | 1.25 |
+| 262,144 | `posit<48,2>` + quire | 680 | 11.6 min | 9.0 min | 0.77 |
+| 262,144 | `cfloat<48,11>` | 682 | 7.1 min | 7.4 min | 1.05 |
+| 262,144 | `takum<48>` | 680 | 1.8 min | 2.7 min | 1.53 |
+
+The last column compares equal iteration counts. All three types still solve a quarter of a million unknowns in double's iterations. The quire costs far less here than the 20 minutes predicted above, and its
+estimate moved by half between two runs: take it as rough.
 
 ## Try it
 

@@ -301,6 +301,7 @@ inline reservoir darcy_flow(const rock& r, const five_spot& w = {}) {
             const std::size_t i = g(x, y, z);
             const auto c = at(x, y, z);
             const double t = w.well * dz * r.k[i], pressure = w.pressure ? w.pressure(c[0], c[1], c[2]) : v == 0 ? 1.0 : 0.0;
+            if (!positive(t)) throw std::invalid_argument("reservoir: a well is out of range");
             p.A.add(i, i, t);
             p.b[i] += t * pressure;
             out.wells[v].push_back({i, t, pressure});

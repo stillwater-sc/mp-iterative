@@ -271,6 +271,9 @@ int main(int argc, char* argv[]) try {
     if (bicgstab && (!study.empty() || o.scaled || matvec != "naive" || dot != "naive" || !cl.text("--trace").empty() || !cl.text("--iterates").empty()))
         throw std::invalid_argument("bicgstab is a cross-check: a single solve with naive sums, without --scaled and files");
 
+    if (o.scaled && (study == "order" || study == "precond"))
+        throw std::invalid_argument("the study " + study + " does not take --scaled");
+
     const bool spe10 = !cl.text("--spe10").empty();
     for (const char* key : {"--grid", "--contrast", "--vertical", "--shale", "--wells", "--seed", "--cell"})
         if (spe10 && !cl.text(key).empty()) throw std::invalid_argument(std::string("--spe10 is a rock of its own: leave out ") + key);
