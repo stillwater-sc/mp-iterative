@@ -52,6 +52,8 @@ Format follows [Conventional Commits](https://www.conventionalcommits.org/).
   help posits here.
 - `darcy_flow` assembles any box of rock; `reservoir_3d(m)` is unchanged. `reference_solution` accepts a nearly singular system solved
   to the rounding of its residual, and computes that residual in double-double, so it is as good where `long double` is `double`.
+- Its iterates as a video, with the shale closed, in double and in `posit<32,2>` side by side: a block cut open at the injector, with the error and
+  the residual. `scripts/animate_iterates.py` draws 3D applications too.
 
 #### Documentation site
 - Type names in tables stay on one line.

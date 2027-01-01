@@ -3,7 +3,7 @@
 ![How the solution takes shape](../img/applications/reservoir_3d.png)
 
 **Solvers:** CG with IC(0); BiCGSTAB as a cross-check. **Status:** a full application, `reservoir_3d`, with studies and tests, tracked in
-[#56](https://github.com/stillwater-sc/mp-iterative/issues/56). An animation is still to come.
+[#56](https://github.com/stillwater-sc/mp-iterative/issues/56).
 
 ## What
 
@@ -60,6 +60,17 @@ pressure is well defined: something in between that of the wells. CG with IC(0) 
 **The pressure below the shale is then 95% wrong.**
 
 ![Residual, error above the shale and error below it, against iteration](../img/applications/reservoir_3d_hidden.png)
+
+<video controls muted playsinline preload="none" width="1280" height="720" style="width: 100%; height: auto" poster="../img/applications/reservoir_3d_iterates.png" src="../img/applications/reservoir_3d_iterates.mp4" aria-label="CG with IC(0) on the reservoir with its shale closed, in double and in 32-bit posits, side by side: pressure and error in a block cut open at the injector, and residual and error against iteration"></video>
+
+[Every iterate in `double` and in `posit<32,2>`](../img/applications/reservoir_3d_iterates.mp4) (20 seconds, no sound). The block is cut open at the injector. The
+first 160 iterations have a frame each, the rest every second one, and the solves run on past the tolerance.
+
+- **At iteration 94 `double` reports success**, and the block below the shale is still empty. So it stays for another 35 iterations.
+- **Then it fills within 20 iterations**, all of it at once: the pressure there is nearly constant, and one eigenvector holds it. By iteration 150 the error
+  below the shale is 0.2%.
+- **In `posit<32,2>` it never fills.** The residual stops at 2e-7, and rounding drowns the little that the lower half adds to it. After 400 iterations the
+  pressure there is still 88% wrong. `float` does worse: it finds the region, overshoots, and ends at five times the true pressure with the wrong sign.
 
 It is the same with the diagonal as preconditioner. Nothing in the solver's own numbers warns of it. Only after 130 iterations does CG find the eigenvalue, and the residual climbs by three
 decades on the way. All the cases, in double to 1e-8, with the errors above and below the top of the shale:
@@ -324,6 +335,7 @@ $app --study cost --grid 32 --type "posit<48,2>"        # estimated and measured
 scripts/fetch_spe10.sh && $app --spe10 data/spe10/spe_perm.dat --layers 36:40
 $app --help
 scripts/plot_reservoir.py build/ docs/img/applications/ # the graphs of the shale and of IC(0)
+scripts/animate_iterates.py build/ docs/img/applications/ reservoir_3d   # the animation; needs ffmpeg
 ```
 
 The probes compare more types:
