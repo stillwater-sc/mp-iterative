@@ -12,14 +12,14 @@ A beam is clamped at one end and pulled down at the other. Spherical pores of a 
 ## What we learned
 
 - **Use IC(0), and store it in 8 bits.** CG in `posit<48,2>` takes 56 iterations with the factor held in `posit<8,2>`, against 110 with Jacobi. But *apply* it in
-  32 bits or more, and not above a Poisson's ratio of 0.45, where it breaks down. [More](#how-few-bits-does-the-preconditioner-need)
+  32 bits or more, and not above a Poisson's ratio of 0.45, where it breaks down. [Bits for the preconditioner](#how-few-bits-does-the-preconditioner-need)
 - **32 bits are enough inside double refinement.** `posit<32,2>` with IC(0) then takes 98 iterations to 1e-8, where double alone takes 55. This is for the standard beam:
-  around `float`, the slender one below did not converge. [More](#all-of-cg-in-few-bits-inside-double-refinement)
+  around `float`, the slender one below did not converge. [Refinement, type by type](#all-of-cg-in-few-bits-inside-double-refinement)
 - **Do not expect a better answer from exact sums alone.** A quire lowers the residual up to 11 times, but the error 3 times at most, and for `posit<32,2>` not at all. What
-  remains comes from rounding the matrix. [More](#exact-sums-help-the-residual-far-more-than-the-answer)
-- **Test a number type on a slender beam.** At a length of 20 heights `float` is 18% off and `posit<32,2>` 1.2%. [More](#slender-beams-eat-digits)
-- **Mind the size of the grid in 48 bits.** To 1e-8 `posit<48,2>` needs 1% more iterations than double at 18,252 unknowns, and 23% more at 135,000. [More](#what-each-number-type-achieves)
-- **The quire costs no extra time in emulation.** With today's Universal, runs with it take as long as runs without. [More](#what-a-run-costs)
+  remains comes from rounding the matrix. [Errors with and without a quire](#exact-sums-help-the-residual-far-more-than-the-answer)
+- **Test a number type on a slender beam.** At a length of 20 heights `float` is 18% off and `posit<32,2>` 1.2%. [Errors by length](#slender-beams-eat-digits)
+- **Mind the size of the grid in 48 bits.** To 1e-8 `posit<48,2>` needs 1% more iterations than double at 18,252 unknowns, and 23% more at 135,000. [Number types and grids](#what-each-number-type-achieves)
+- **The quire costs no extra time in emulation.** With today's Universal, runs with it take as long as runs without. [Measured run times](#what-a-run-costs)
 
 ## Why a Krylov method
 
