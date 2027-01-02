@@ -50,9 +50,9 @@ namespace detail {
 /// round to zero, but not on the diagonal.
 template <typename T>
 T factor_entry(double v, bool diagonal) {
-    if (!(std::abs(v) <= static_cast<double>(std::numeric_limits<T>::max()))) throw std::runtime_error("ic0: an entry is out of the type's range");
+    if (!(std::abs(v) <= static_cast<double>(std::numeric_limits<T>::max()))) throw std::runtime_error("preconditioner: an entry is out of the type's range");
     const T t(v);
-    if (diagonal && !(t > T(0))) throw std::runtime_error("ic0: a diagonal entry rounds to zero");
+    if (diagonal && !(t > T(0))) throw std::runtime_error("preconditioner: a diagonal entry rounds to zero");
     return t;
 }
 

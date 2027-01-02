@@ -28,8 +28,10 @@
 #include <mtl/itl/krylov/pow2_rescale.hpp>
 #include <mtl/itl/krylov/qmr.hpp>
 #include <mtl/itl/krylov/tfqmr.hpp>
+#include <mtl/itl/pc/block_diagonal.hpp>
 #include <mtl/itl/pc/ic_0.hpp>
 #include <mtl/itl/pc/ilu_0.hpp>
+#include <mtl/itl/pc/ssor.hpp>
 #include <mtl/operation/mult.hpp>
 #include <mtl/operation/operators.hpp>
 #include <mtl/operation/trans.hpp>
@@ -79,6 +81,12 @@ public:
             ic_ = std::make_unique<mtl::itl::pc::ic_0<T>>(*A);
         } else if (kind == precond::ilu0) {
             ilu_ = std::make_unique<mtl::itl::pc::ilu_0<T>>(*A);
+        } else if (kind == precond::block_jacobi) {
+            if (p.n() % 3 != 0) throw std::invalid_argument(p.name + ": block Jacobi is for three unknowns to a node");
+            block_ = std::make_unique<mtl::itl::pc::block_diagonal<matrix>>(*A, 3);
+        } else if (kind == precond::ssor) {
+            swept_ = std::make_unique<matrix>(*A);   // it keeps a reference, and A may go before this does
+            ssor_ = std::make_unique<mtl::itl::pc::ssor<matrix>>(*swept_);
         }
     }
 
@@ -86,12 +94,16 @@ public:
     void solve(X& x, const B& b) const {
         if (ic_) ic_->solve(x, b);
         else if (ilu_) ilu_->solve(x, b);
+        else if (block_) block_->solve(x, b);
+        else if (ssor_) ssor_->solve(x, b);
         else diagonal(x, b);
     }
     template <typename X, typename B>
     void adjoint_solve(X& x, const B& b) const {
         if (ic_) ic_->adjoint_solve(x, b);
         else if (ilu_) ilu_->adjoint_solve(x, b);
+        else if (block_) block_->adjoint_solve(x, b);
+        else if (ssor_) ssor_->adjoint_solve(x, b);
         else diagonal(x, b);
     }
 
@@ -103,6 +115,9 @@ private:
     std::vector<T> inv_;
     std::unique_ptr<mtl::itl::pc::ic_0<T>> ic_;
     std::unique_ptr<mtl::itl::pc::ilu_0<T>> ilu_;
+    std::unique_ptr<mtl::itl::pc::block_diagonal<matrix>> block_;
+    std::unique_ptr<const matrix> swept_;
+    std::unique_ptr<mtl::itl::pc::ssor<matrix>> ssor_;
 };
 
 /// A preconditioner factored and applied in P inside a solve in T. Each vector
@@ -176,9 +191,26 @@ inline double norm2(const std::vector<double>& v) {
 /// value / scale, or the absolute value when the scale is zero.
 inline double relative(double value, double scale) { return scale > 0 ? value / scale : value; }
 
+namespace detail {
+
+/// Is A its own transpose, but for the rounding of its assembly?
+inline bool is_symmetric(const assembly& A) {
+    for (std::size_t i = 0; i < A.num_rows(); ++i)
+        for (const auto& [j, v] : A.row(i)) {
+            const auto mirrored = A.row(j).find(i);
+            const double w = mirrored == A.row(j).end() ? 0.0 : mirrored->second;
+            if (!(std::abs(v - w) <= 1e-12 * std::sqrt(std::abs(A.diagonal(i))) * std::sqrt(std::abs(A.diagonal(j))))) return false;
+        }
+    return true;
+}
+
+} // namespace detail
+
 /// Solve A x = rhs with an explicit method, parameter and preconditioner, the
-/// latter in PrecondT. The normal equations are only solved without one: p.A is
-/// the projector there, not the matrix a preconditioner would approximate.
+/// latter in PrecondT. BiCG and QMR take SSOR for a symmetric matrix only, since
+/// MTL5 has no adjoint of it for another. The normal equations are only solved
+/// without one: p.A is the projector there, not the matrix a preconditioner
+/// would approximate.
 ///
 /// observe(k, x, r), when given, is called once per iteration with the solver's
 /// x and the relative residual norm it goes by. See observing_iteration.hpp for
@@ -191,6 +223,8 @@ solve_outcome solve_application(const application_problem& p, krylov_method meth
     using vector = mtl::vec::dense_vector<T>;
     if (p.normal_equations && pc != precond::none)
         throw std::invalid_argument(p.name + ": the normal equations take no preconditioner");
+    if (pc == precond::ssor && (method == krylov_method::bicg || method == krylov_method::qmr) && !detail::is_symmetric(p.A))
+        throw std::invalid_argument(p.name + ": BiCG and QMR take SSOR for a symmetric matrix only");
     const std::size_t n = p.n();
     const auto A = p.A.matrix<T>();
     const auto M = [&] {
@@ -292,8 +326,9 @@ struct refinement_outcome {
 /// wholly in T, each to `inner_rtol`. The right-hand side of each inner solve
 /// has unit norm, so T needs no range. Gives up when a correction fails to
 /// halve the residual, or after `max_inner` Krylov iterations in total.
-template <typename T, typename Accumulator = void>
-refinement_outcome refine(const application_problem& p, double rtol, double inner_rtol, int max_inner) {
+/// inner(rhs, k) solves A d = rhs in at most k iterations.
+template <typename Inner>
+refinement_outcome refine_with(const application_problem& p, double rtol, int max_inner, Inner inner) {
     refinement_outcome out;
     std::vector<long double> x(p.n(), 0.0L);
     const double b_norm = norm2(p.b);
@@ -305,7 +340,7 @@ refinement_outcome refine(const application_problem& p, double rtol, double inne
         if (out.converged || out.inner >= max_inner) return out;
         auto unit = r;
         for (double& v : unit) v /= r_norm;
-        const auto d = solve_application<T, Accumulator>(p, p.method, p.param, p.pc, inner_rtol, max_inner - out.inner, unit);
+        const solve_outcome d = inner(unit, max_inner - out.inner);
         ++out.outer;
         out.inner += d.iterations;
         for (std::size_t i = 0; i < p.n(); ++i) x[i] = static_cast<double>(x[i] + r_norm * d.x[i]);
@@ -318,6 +353,14 @@ refinement_outcome refine(const application_problem& p, double rtol, double inne
         }
         r_norm = next;
     }
+}
+
+/// The same, with the solver and the preconditioner the application leads with.
+template <typename T, typename Accumulator = void>
+refinement_outcome refine(const application_problem& p, double rtol, double inner_rtol, int max_inner) {
+    return refine_with(p, rtol, max_inner, [&](const std::vector<double>& rhs, int k) {
+        return solve_application<T, Accumulator>(p, p.method, p.param, p.pc, inner_rtol, k, rhs);
+    });
 }
 
 namespace detail {

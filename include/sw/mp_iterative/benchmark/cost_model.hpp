@@ -110,7 +110,8 @@ struct problem_shape {
     double updates = 0;  ///< multiply-adds of one application outside those sums
 };
 
-enum class precond { none, jacobi, ic0, ilu0 };
+/// block_jacobi: 3 x 3 blocks, the unknowns of a node. ssor: two Gauss-Seidel sweeps, there and back.
+enum class precond { none, jacobi, ic0, ilu0, block_jacobi, ssor };
 
 inline const char* precond_name(precond p) {
     switch (p) {
@@ -118,6 +119,8 @@ inline const char* precond_name(precond p) {
         case precond::jacobi: return "jacobi";
         case precond::ic0:    return "ic0";
         case precond::ilu0:   return "ilu0";
+        case precond::block_jacobi: return "block";
+        case precond::ssor:   return "ssor";
     }
     return "unknown";
 }
@@ -131,6 +134,8 @@ inline op_counts precond_cost(precond p, const problem_shape& s) {
         case precond::jacobi: c.mul = s.n; break;
         case precond::ic0:    c.add = s.nnz + s.n; c.mul = s.nnz - s.n; c.div = 2 * s.n; break;
         case precond::ilu0:   c.add = s.nnz + s.n; c.mul = s.nnz - s.n; c.div = s.n; break;
+        case precond::block_jacobi: c.add = 4 * s.n; c.mul = 2 * s.n; c.div = s.n; break;
+        case precond::ssor:   c.add = 2 * s.nnz + 4 * s.n; c.mul = 2 * s.nnz + 4 * s.n; break;
     }
     return c;
 }
@@ -183,7 +188,8 @@ inline double predict_seconds(const op_counts& c, const arithmetic_rates& r) {
 inline double value_bytes_per_iteration(krylov_method m, int param, const problem_shape& s,
                                         precond pc, double bits, double pc_bits) {
     const krylov_kernels k = kernels_per_iteration(m, param);
-    const double pc_vals = pc == precond::none ? 0 : pc == precond::jacobi ? s.n : s.nnz;
+    const double pc_vals = pc == precond::none ? 0 : pc == precond::jacobi ? s.n : pc == precond::block_jacobi ? 3 * s.n
+                         : pc == precond::ssor ? 2 * s.nnz : s.nnz;
     // A product reads one entry of a vector and writes one per row, an update touches three.
     const double sums = s.row_sums > 0 ? s.row_sums : s.n;
     const double values = k.matvecs * (s.nnz + 2 * sums + 3 * s.updates) + k.pc_applies * 2 * s.n

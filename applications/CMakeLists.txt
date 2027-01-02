@@ -26,3 +26,7 @@ add_subdirectory(krylov/double_glazing_2d)
 # 3D reservoir (epic #56): CG with IC(0) on rock whose permeability varies by ten
 # decades, synthetic or that of SPE10, in a choice of number types.
 add_subdirectory(krylov/reservoir_3d)
+
+# 3D elasticity (epic #57): CG on a clamped beam with soft pores, with the 81-term
+# row sums rounded or exact, in a choice of number types.
+add_subdirectory(krylov/elasticity_3d)
