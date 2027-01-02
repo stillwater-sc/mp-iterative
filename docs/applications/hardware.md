@@ -96,7 +96,7 @@ the ten problems `posit<48,2>` reached a residual 20 to 120 times below `cfloat<
 4. **A 48-bit posit vector unit** as a drop-in for double at engineering tolerances.
 5. **A 16-bit matrix-free stencil engine** for the
    [pressure projection](pressure-projection-3d.md#on-finer-grids-ask-less-of-each-solve), the smallest of all and the one run most often. CG and multigrid run on it wholly, and only the divergence
-   is computed in double. In `posit<16,2>` that takes up to half as many iterations again as double, at up to 110,592 unknowns. `cfloat<16,5>` needs an exact accumulator from 32,768 on.
+   and one division for each mean it removes are in double. In `posit<16,2>` that takes up to half as many iterations again as double, at up to 110,592 unknowns. `cfloat<16,5>` needs an exact accumulator from 32,768 on.
 
 ## Still to be measured
 

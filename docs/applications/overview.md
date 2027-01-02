@@ -79,7 +79,7 @@ shows a third effect: go on for too long and the answer gets worse again.
    gains `posit<32,2>` four digits.
 
 8. **16 bits can do all the iterating.** On the [pressure projection](pressure-projection-3d.md#a-hundred-time-steps-in-few-bits) CG and multigrid run wholly in
-   `posit<16,2>`, with only the residual in double, and keep the divergence below 1e-9 over 100 time steps.
+   `posit<16,2>`, with only the residual and the last step of each mean in double, and leave less than 1e-9 of the divergence in each of 100 time steps.
 
 These are small systems, each run at one size. Larger ones are worse conditioned, and the
 epics exist to find out where these statements stop being true.

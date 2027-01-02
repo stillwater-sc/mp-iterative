@@ -72,7 +72,7 @@ do the norms: MTL5's solvers always compute those in the working type.
 
 The quire product in the `double` and `float` rows is Universal's software quire, not hardware.
 The quire columns of the takums were measured later, with a version of Universal whose quires are faster. Compare them with `posit<48,2>` in that version: 107 ns for a product and 147 ns for a
-round-out. "n/a": the products of logarithmic types are irrational, so no quire holds them exactly.
+round-out. "n/a": most products of logarithmic types are irrational, and the binary fixed point of a quire cannot hold those exactly.
 
 ## How good is it?
 

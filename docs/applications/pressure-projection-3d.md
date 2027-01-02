@@ -11,9 +11,9 @@ Every time step of an incompressible flow or smoke simulation ends with a projec
 
 ## What we learned
 
-- **Project in 16 bits, several times per step.** CG with multigrid, all of it in `posit<16,2>`, keeps the divergence below 1e-9 over 100 time steps. It takes 22 iterations per step,
+- **Project in 16 bits, several times per step.** CG with multigrid, all of it in `posit<16,2>`, leaves less than 1e-9 of the divergence it finds, in each of 100 time steps. It takes 22 iterations per step,
   where double takes 18. The divergence itself must be computed in double. [A hundred steps in few bits](#a-hundred-time-steps-in-few-bits)
-- **On finer grids, ask less of each solve.** From 32 cells per side 16 bits cannot solve to 1e-2, but they can solve to 1e-1, more often. There `posit<16,2>` manages with ordinary
+- **On finer grids, ask less of each solve.** At 32 cells per side `posit<16,2>` and `cfloat<16,5>` cannot solve to 1e-2, but they can solve to 1e-1, more often. There `posit<16,2>` manages with ordinary
   sums, and `cfloat<16,5>` needs a quire. [Refinement on three grids](#on-finer-grids-ask-less-of-each-solve)
 - **Never ask one solve for more than its type can give.** It does not stall, it destroys the flow: at a tolerance of 1e-6 `posit<20,2>` makes it diverge within 4 steps.
   [Lowest precision for each tolerance](#a-hundred-time-steps-in-few-bits)
@@ -33,7 +33,8 @@ The projection typically dominates the run time of such a code, and runs once or
 with $-1$, and has their number on the diagonal. Walls and solid cells simply have no coupling, so a sphere in the flow (`--obstacle`) changes neither the symmetry nor the free constant.
 
 **The solver** is CG. It works on a singular system as long as $b$ stays orthogonal to the null space, here the constant vector. To make sure, the application takes the mean out of $b$, of
-every $Ap$ and of every preconditioned residual (`--constant remove`, the default). That costs 30% more time with Jacobi, and 7% with multigrid.
+every $Ap$ and of every preconditioned residual (`--constant remove`, the default). That costs 30% more time with Jacobi, and 7% with multigrid. The sum is in the type of the solve, or exact, and its division
+by the number of unknowns in double, once for each mean: `cfloat<16,5>` cannot count beyond 65,504.
 
 **Multigrid.** Each coarse cell stands for 2 × 2 × 2 fine ones. Residuals go down as sums, corrections come up as copies, and each grid gets one sweep of damped Jacobi on the way down and one on the way up. All of
 its matrices are small whole numbers, and in a box of 8, 16, 32, 64 or 128 cells per side each is *exact* in `posit<8,2>`. Only the vectors round.
@@ -132,7 +133,7 @@ run and one of 2.5 times double's iterations.
 | `takum<56>` | 79 | 8.0e-09 | 8.0e-09 | 8.0e-09 |
 | `double` | 79 | 8.0e-09 | 2.5e-09 | 8.0e-09 |
 
-"n/a": no exact accumulator can hold the products of a logarithmic type, which are irrational. [Number formats](number-formats.md) compares the families.
+"n/a": most products of a logarithmic type are irrational, and the binary fixed point of a quire cannot hold those exactly. [Number formats](number-formats.md) compares the families.
 
 **These runs kept the constant.** With it removed the iterations to 1e-8 are the same, but the lowest residual is a property of the type again, and not of when the drift began. These are from the application, which makes the longer
 run only for types that reached 1e-8. The prototype above makes it for all, and that is why `float` and `posit<32,2>` differ there:
@@ -212,7 +213,7 @@ One projection to 1e-8, all of CG and multigrid in the type and the residuals in
 | | 1e-1 | 23 | fails | 34 | **32** | 32 | 35 | 30 |
 | 48: 110,592 | 1e-1 | 27 | fails | 34 | **40** | 35 | 31 | 32 |
 
-- **16 bits run out of digits at 32 cells per side**, if each solve must gain two of them. If it must gain only one they still work, at the price of more products in double: 8 instead of 4.
+- **`posit<16,2>` and `cfloat<16,5>` run out of digits at 32 cells per side**, if each solve must gain two of them. If it must gain only one they still work, at the price of more products in double: 8 instead of 4.
 - **The posit does without a quire, the float does not.** Near 1 `posit<16,2>` has one bit of fraction more than `cfloat<16,5>`, and it has a far wider range. Which of the two decides was not tested.
 - **It holds over 100 steps too.** At 32 cells per side and a tolerance of 1e-6, `posit<16,2>` takes 19.1 iterations per step to double's 15.3. `cfloat<16,5>` diverges in step 89.
 - **With Jacobi instead of multigrid** `posit<16,2>` needs the quire at 32 cells, and takes 334 iterations. A good preconditioner also saves bits: fewer iterations round less.

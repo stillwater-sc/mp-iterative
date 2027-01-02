@@ -170,6 +170,7 @@ inline solve_outcome solve(const application_problem& p, const solve_options& o,
                            const std::string& matvec = "naive", const std::string& dot = "naive", const iterate_observer& observe = {}) {
     if (o.scaled) {
         if (o.own_precond) throw std::invalid_argument(p.name + ": a preconditioner of A does not fit S A S");
+        if (o.mean_free) throw std::invalid_argument(p.name + ": the free constant of A is not that of S A S");
         const auto scaled = scaled_by_diagonal(p);
         const auto back = [&e = scaled.second](std::vector<double> y) {
             for (std::size_t i = 0; i < y.size(); ++i) y[i] = std::ldexp(y[i], e[i]);
@@ -234,10 +235,9 @@ inline std::vector<std::string> study_types(const std::string& only) {
 }
 
 /// Each pair of accumulators in each type that has them, as CSV on stdout.
-/// in(type) gives the options of a solve in that type.
-inline void study_accumulators(const application_problem& p, const std::function<solve_options(const std::string&)>& in, const std::string& only) {
+/// in(type) gives the options of a solve in that type, `base` the iterations of double.
+inline void study_accumulators(const application_problem& p, const std::function<solve_options(const std::string&)>& in, const std::string& only, int base) {
     std::printf("type,matvec,dot,iterations,residual,floor_residual,seconds\n");
-    const int base = baseline_iterations(p, in("double"));
     for (const auto& type : study_types(only)) {
         const auto o = in(type);
         for (const char* matvec : {"naive", "fma", "quire"})
@@ -252,7 +252,7 @@ inline void study_accumulators(const application_problem& p, const std::function
 }
 
 inline void study_accumulators(const application_problem& p, const solve_options& o, const std::string& only) {
-    study_accumulators(p, [&](const std::string&) { return o; }, only);
+    study_accumulators(p, [&](const std::string&) { return o; }, only, baseline_iterations(p, o));
 }
 
 /// The run time of CG, estimated and measured, as CSV on stdout. The estimate

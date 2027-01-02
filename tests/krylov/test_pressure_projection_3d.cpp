@@ -106,6 +106,9 @@ void constants() {
     other.method = spd_method::steepest_descent;
     check(refused([&] { solve(closed, other); }), "only cg removes constants");
     check(refused([&] { solve(heat_sink_2d(8), with(true)); }), "no constant is free in a heat sink");
+    auto scaled = with(true);
+    scaled.scaled = true;
+    check(refused([&] { solve(closed, scaled); }), "scaling moves the constant");
 }
 
 // More unknowns than the largest number of the type.
@@ -126,6 +129,7 @@ void long_range() {
 
 // The linear takum has a fused multiply-add and an exact quire; the logarithmic one can have no quire.
 void takum_sums() {
+#if __has_include(<universal/number/takum/fdp.hpp>)
     using sw::universal::takum;
     using Quire = exact_accumulator<takum<32>>::type;
     check(accumulator_exists<takum<32>>("fma") && accumulator_exists<takum<32>>("quire"), "a takum has an fma and a quire");
@@ -136,6 +140,7 @@ void takum_sums() {
     a(2) = -a(0);
     check(mtl::dot<Quire, takum<32>>(a, b) == a(1), "the quire keeps what a takum sum loses");
     check(mtl::dot<void, takum<32>>(a, b) != a(1), "and an ordinary sum does lose it");
+#endif
 }
 
 void multigrid() {

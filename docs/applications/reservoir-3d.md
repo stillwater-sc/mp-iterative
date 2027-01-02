@@ -137,7 +137,7 @@ run and one of 2.5 times double's iterations.
 | `takum<56>` | 135 | 5.9e-09 | 2.1e-14 | 1.3e-14 |
 | `double` | 134 | 8.1e-09 | 2.0e-15 | 6.5e-16 |
 
-"n/a": no exact accumulator can hold the products of a logarithmic type, which are irrational. [Number formats](number-formats.md) compares the families.
+"n/a": most products of a logarithmic type are irrational, and the binary fixed point of a quire cannot hold those exactly. [Number formats](number-formats.md) compares the families.
 
 **The well rates are far better than the pressures.** At double's tolerance the injection rate has an error of 3e-11, where the pressures have 1.9e-7. `float`, which never
 reaches 1e-8, still gets the rate right to 1.4e-5 and `posit<32,2>` to 8.5e-6. If the rates are all you want, 32 bits are enough on this problem.

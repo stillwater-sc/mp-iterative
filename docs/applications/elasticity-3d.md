@@ -142,7 +142,7 @@ run and one of 2.5 times double's iterations.
 | `takum<56>` | 109 | 8.9e-09 | 1.8e-11 | 1.3e-11 |
 | `double` | 109 | 7.7e-09 | 1.8e-12 | 1.8e-12 |
 
-"n/a": no exact accumulator can hold the products of a logarithmic type, which are irrational. [Number formats](number-formats.md) compares the families.
+"n/a": most products of a logarithmic type are irrational, and the binary fixed point of a quire cannot hold those exactly. [Number formats](number-formats.md) compares the families.
 
 **With IC(0)** the floors stay where they are, and `posit<48,2>` and `takum<48>` take 55 iterations like double. **On finer grids** the gap to double opens:
 

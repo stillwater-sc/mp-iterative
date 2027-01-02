@@ -72,7 +72,7 @@ run and one of 2.5 times double's iterations.
 | `takum<56>` | 67 | 6.5e-09 | 4.1e-12 | 3.7e-12 |
 | `double` | 67 | 6.5e-09 | 5.6e-13 | 5.6e-13 |
 
-"n/a": no exact accumulator can hold the products of a logarithmic type, which are irrational. [Number formats](number-formats.md) compares the families.
+"n/a": most products of a logarithmic type are irrational, and the binary fixed point of a quire cannot hold those exactly. [Number formats](number-formats.md) compares the families.
 
 ## Mixed-precision opportunities
 

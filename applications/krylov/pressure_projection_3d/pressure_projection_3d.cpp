@@ -91,6 +91,12 @@ private:
     mutable std::shared_ptr<const cell_hierarchy> grids_;
 };
 
+/// Double's iterations without the constant: with it, a leak would leave none to count.
+int iterations_in_double(const setup& c, solve_options o) {
+    o.mean_free = true;
+    return baseline_iterations(c.box.problem, c.in(o, "double"));
+}
+
 bool is_low(const std::string& type) { return std::find(low_solve_types.begin(), low_solve_types.end(), type) != low_solve_types.end(); }
 
 /// For solves inside a loop that measures what is left in double. There, entries of
@@ -155,7 +161,7 @@ void study_drift(const setup& c, solve_options o, const std::string& only) {
     std::printf("type,sums,constant,times,iteration,reachable_residual,error,constant_part\n");
     const auto& p = c.box.problem;
     const auto reference = reference_solution(p);
-    const int base = baseline_iterations(p, c.in(o, "double"));
+    const int base = iterations_in_double(c, o);
     o.rtol = 1e-30;
     o.max_iterations = 5 * base;
     for (const std::string& type : only.empty() ? std::vector<std::string>{"float", "posit<32,2>", "posit<48,2>", "double"} : std::vector{only})
@@ -245,7 +251,7 @@ void study_number_types(const setup& c, solve_options o, const std::string& only
     std::printf("type,sums,constant,iterations,residual,error,floor_residual\n");
     const auto& p = c.box.problem;
     const auto reference = reference_solution(p);
-    const int base = baseline_iterations(p, c.in(o, "double"));
+    const int base = iterations_in_double(c, o);
     for (const auto& type : study_types(only))
         for (const char* sums : {"naive", "quire"})
             for (const bool remove : {false, true}) {
@@ -284,7 +290,7 @@ void study_bits(const setup& c, solve_options o) {
     std::printf("type,jacobi,ssor,ic0,ic0_stored,multigrid\n");
     const auto& p = c.box.problem;
     o.pc = precond::jacobi;
-    o.max_iterations = 5 * baseline_iterations(p, o);
+    o.max_iterations = 5 * iterations_in_double({c.box, false}, o);
     for (const char* type : {"posit<8,2>", "cfloat<8,4>", "posit<12,2>", "cfloat<16,5>", "posit<16,2>", "takum<16>", "posit<20,2>", "cfloat<24,8>", "posit<24,2>",
                              "takum<24>", "float", "posit<32,2>", "double"}) {
         std::printf("\"%s\"", type);
@@ -312,7 +318,7 @@ void study_refine(const setup& c, const solve_options& o, double loose) {
     std::printf("type,sums,converged,corrections,iterations,double_iterations,residual\n");
     auto p = c.box.problem;
     if (o.mean_free) remove_nullspace(p, p.b);   // what no pressure can remove
-    const int base = baseline_iterations(p, c.in(o, "double"));
+    const int base = iterations_in_double(c, o);
     auto types = low_solve_types;
     types.insert(types.end(), {"float", "posit<32,2>"});
     for (const auto& type : types)
@@ -382,6 +388,7 @@ int main(int argc, char* argv[]) try {
     if (study == "nullspace") return study_nullspace(m, s, o, multigrid, only), 0;
     if (study == "precond") return study_precond(s, o), 0;
     if (study == "cost") {
+        if (s.leak > 0) throw std::invalid_argument("--study cost keeps the constant, and cannot solve with a --leak");
         o.pc = precond::jacobi;
         o.mean_free = false;   // not in the model
         const auto grids = cl.text("--grid").empty() ? std::vector<std::size_t>{16, 32} : std::vector{m};
@@ -392,7 +399,7 @@ int main(int argc, char* argv[]) try {
     if (study == "drift") return study_drift(c, o, only), 0;
     if (study == "steps") return study_steps(c, o, loose, cl.text("--rtol").empty() ? std::vector<double>{1e-2, 1e-3, 1e-6, 1e-9} : std::vector{o.rtol}, only), 0;
     if (study == "types") return study_number_types(c, o, only), 0;
-    if (study == "accumulators") return study_accumulators(p, [&](const std::string& t) { return c.in(o, t); }, only), 0;
+    if (study == "accumulators") return study_accumulators(p, [&](const std::string& t) { return c.in(o, t); }, only, iterations_in_double(c, o)), 0;
     if (study == "bits") return study_bits(c, o), 0;
     if (study == "refine") return study_refine(c, o, loose), 0;
 
