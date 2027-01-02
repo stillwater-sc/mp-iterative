@@ -13,7 +13,7 @@
 //            for any fixed-size arithmetic (integer, fixpnt, posit, lns,
 //            cfloat). Universal defines the quire's accumulator_* functions,
 //            which MTL5's accumulator_traits finds by ADL, for posit, bposit,
-//            cfloat, fixpnt, lns and dbns; quire_of below selects which of
+//            takum, cfloat, fixpnt, lns and dbns; quire_of below selects which of
 //            those the studies use, posit so far.
 //
 // These are the capability predicates the demo applications and the

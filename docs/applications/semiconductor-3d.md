@@ -54,27 +54,27 @@ run and one of 2.5 times double's iterations.
 | `float` | not reached | 3.6e-07 | 3.6e-07 | 2.6e-07 |
 | `posit<32,2>` | not reached | 1.7e-04 | 1.7e-04 | 1.7e-04 |
 | `bposit<32,6,5>` | not reached | 3.0e-07 | 3.0e-07 | 2.7e-07 |
-| `takum<32>` | not reached | 7.6e-07 | 7.6e-07 | n/a |
+| `takum<32>` | not reached | 7.6e-07 | 7.6e-07 | 3.3e-07 |
 | `takum_log<32>` | not reached | 4.8e-07 | 4.8e-07 | n/a |
 | `lns<32,23>` | not reached | 2.7e-07 | 2.7e-07 | n/a |
 | `cfloat<40,8>` | 18 | 5.8e-09 | 3.3e-09 | 3.3e-09 |
 | `posit<40,2>` | stops early at 18 | 6.9e-07 | 6.9e-07 | 6.9e-07 |
 | `bposit<40,6,5>` | 18 | 5.4e-09 | 1.9e-09 | 1.9e-09 |
-| `takum<40>` | 18 | 8.0e-09 | 2.5e-09 | n/a |
+| `takum<40>` | 18 | 8.0e-09 | 2.5e-09 | 1.4e-09 |
 | `takum_log<40>` | 18 | 5.5e-09 | 2.1e-09 | n/a |
 | `lns<40,31>` | 18 | 5.8e-09 | 3.2e-09 | n/a |
 | `cfloat<48,11>` | 18 | 5.0e-09 | 1.1e-10 | 1.1e-10 |
 | `posit<48,2>` | 18 | 5.9e-09 | 2.8e-09 | 2.8e-09 |
 | `bposit<48,6,5>` | 18 | 5.0e-09 | 7.8e-12 | 8.1e-12 |
-| `takum<48>` | 18 | 5.0e-09 | 1.0e-11 | n/a |
+| `takum<48>` | 18 | 5.0e-09 | 1.0e-11 | 2.8e-11 |
 | `takum_log<48>` | 18 | 5.0e-09 | 7.6e-12 | n/a |
 | `lns<48,36>` | 18 | 5.0e-09 | 3.5e-11 | n/a |
 | `posit<56,2>` | 18 | 5.0e-09 | 1.1e-11 | 1.1e-11 |
 | `bposit<56,6,5>` | 18 | 5.0e-09 | 3.3e-14 | 3.1e-14 |
-| `takum<56>` | 18 | 5.0e-09 | 1.1e-13 | n/a |
+| `takum<56>` | 18 | 5.0e-09 | 1.1e-13 | 2.3e-14 |
 | `double` | 18 | 5.0e-09 | 6.5e-16 | 3.4e-16 |
 
-"n/a": Universal has no exact accumulator for that type. [Number formats](number-formats.md) compares the families.
+"n/a": most products of a logarithmic type are irrational, and the binary fixed point of a quire cannot hold those exactly. [Number formats](number-formats.md) compares the families.
 
 ## Mixed-precision opportunities
 

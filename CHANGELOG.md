@@ -65,6 +65,17 @@ Format follows [Conventional Commits](https://www.conventionalcommits.org/).
 - `refine_with`: double refinement around an inner solver of your choice.
 - Every iterate of CG on a slender beam as a video, in `double` and in `float`, which ends 18% too low (`scripts/animate_iterates.py`).
 
+#### 3D pressure projection application (epic #58)
+- `applications/krylov/pressure_projection_3d`: the pressure of a closed box, with a sphere in the flow, a leak, the preconditioner and its type, the number type and the accumulators
+  on the command line, a trace, and nine studies. Drawn by `scripts/plot_pressure.py`.
+- It shows that 16 bits are enough for all of CG and multigrid, if each step projects several times and computes the divergence in double: 1e-9 over 100 time steps.
+- `mean_free` in `spd_options` takes the free constants out of CG on a singular system. With it a right-hand side that leaks can be solved for, and too many iterations do no harm.
+  The docs said that a quire stops that drift. It does not, and they are corrected.
+- `benchmark/cell_multigrid.hpp`: a multigrid preconditioner for cell-centered grids with solid cells, whose matrices are exact in 8 bits, and the cost of its V-cycle.
+- `benchmark/smoke_plume.hpp`: a small smoke simulation in double around a projection of your choice.
+- The linear takum has its quire in all studies, and the pages of all ten applications its results. They said that Universal had none.
+- `closed_box` assembles the pressure equation of any connected region of cells; `pressure_projection_3d(m)` is unchanged.
+
 #### Documentation site
 - Type names in tables stay on one line.
 

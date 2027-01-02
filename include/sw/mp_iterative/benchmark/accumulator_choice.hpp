@@ -11,6 +11,7 @@
 #include <mtl/math/accumulator_traits.hpp>
 #include <sw/mp_iterative/accumulator_strategies.hpp>
 #include <universal/number/cfloat/cfloat.hpp>
+#include <universal/number/takum/takum.hpp>
 
 namespace sw::mp_iterative::benchmark {
 
@@ -21,6 +22,13 @@ template <unsigned nbits, unsigned es, typename bt, bool sub, bool max, bool sat
 struct exact_accumulator<sw::universal::cfloat<nbits, es, bt, sub, max, sat>> {
     using type = sw::universal::quire<sw::universal::cfloat<nbits, es, bt, sub, max, sat>>;
 };
+#if __has_include(<universal/number/takum/fdp.hpp>)   // Universal before 2026-12-29 has no quire for it
+/// Of the linear takum only: most products of logarithmic ones are irrational.
+template <unsigned nbits, unsigned rbits, typename bt>
+struct exact_accumulator<sw::universal::takum<nbits, rbits, bt>> {
+    using type = sw::universal::quire<sw::universal::takum<nbits, rbits, bt>>;
+};
+#endif
 
 /// Calls f.template operator()<Accumulator>() for the strategy called `name`.
 template <typename T, typename F>

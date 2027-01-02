@@ -122,27 +122,27 @@ run and one of 2.5 times double's iterations.
 | `float` | not reached | 8.1e-04 | 7.6e-04 | 2.4e-04 |
 | `posit<32,2>` | not reached | 1.4e-04 | 1.4e-04 | 1.3e-05 |
 | `bposit<32,6,5>` | not reached | 4.3e-04 | 3.3e-04 | 6.3e-05 |
-| `takum<32>` | not reached | 2.4e-04 | 2.4e-04 | n/a |
+| `takum<32>` | not reached | 2.4e-04 | 2.4e-04 | 4.3e-05 |
 | `takum_log<32>` | not reached | 2.9e-04 | 2.9e-04 | n/a |
 | `lns<32,23>` | not reached | 7.9e-04 | 7.6e-04 | n/a |
 | `cfloat<40,8>` | not reached | 1.5e-06 | 1.5e-06 | 3.7e-07 |
 | `posit<40,2>` | not reached | 3.4e-07 | 3.4e-07 | 4.0e-08 |
 | `bposit<40,6,5>` | not reached | 1.1e-06 | 1.1e-06 | 1.7e-07 |
-| `takum<40>` | not reached | 5.6e-07 | 5.6e-07 | n/a |
+| `takum<40>` | not reached | 5.6e-07 | 5.6e-07 | 8.7e-08 |
 | `takum_log<40>` | not reached | 8.4e-07 | 8.4e-07 | n/a |
 | `lns<40,31>` | not reached | 2.7e-06 | 2.4e-06 | n/a |
 | `cfloat<48,11>` | not reached | 9.6e-08 | 9.6e-08 | 1.5e-08 |
 | `posit<48,2>` | 110 | 8.1e-09 | 2.2e-09 | 1.7e-09 |
 | `bposit<48,6,5>` | 110 | 8.6e-09 | 6.5e-09 | 5.3e-09 |
-| `takum<48>` | 110 | 8.0e-09 | 4.3e-09 | n/a |
+| `takum<48>` | 110 | 8.0e-09 | 4.3e-09 | 3.3e-09 |
 | `takum_log<48>` | 110 | 7.8e-09 | 3.9e-09 | n/a |
 | `lns<48,36>` | not reached | 3.4e-08 | 3.4e-08 | n/a |
 | `posit<56,2>` | 109 | 8.9e-09 | 7.7e-12 | 7.2e-12 |
 | `bposit<56,6,5>` | 109 | 7.9e-09 | 2.5e-11 | 2.5e-11 |
-| `takum<56>` | 109 | 8.9e-09 | 1.8e-11 | n/a |
+| `takum<56>` | 109 | 8.9e-09 | 1.8e-11 | 1.3e-11 |
 | `double` | 109 | 7.7e-09 | 1.8e-12 | 1.8e-12 |
 
-"n/a": Universal has no exact accumulator for that type. [Number formats](number-formats.md) compares the families.
+"n/a": most products of a logarithmic type are irrational, and the binary fixed point of a quire cannot hold those exactly. [Number formats](number-formats.md) compares the families.
 
 **With IC(0)** the floors stay where they are, and `posit<48,2>` and `takum<48>` take 55 iterations like double. **On finer grids** the gap to double opens:
 

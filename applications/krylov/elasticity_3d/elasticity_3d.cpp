@@ -243,19 +243,6 @@ void study_precond(const application_problem& p, solve_options o) {
         }
 }
 
-/// Calls f.template operator()<T>() for the types of the inner solves, below
-/// those solve() knows.
-template <typename F>
-auto with_inner_type(const std::string& name, F f) {
-    using namespace sw::universal;
-    if (name == "cfloat<16,5>") return f.template operator()<cfloat<16, 5, std::uint16_t, true>>();
-    if (name == "posit<16,2>") return f.template operator()<posit<16, 2>>();
-    if (name == "posit<20,2>") return f.template operator()<posit<20, 2>>();
-    if (name == "cfloat<24,8>") return f.template operator()<cfloat<24, 8, std::uint32_t, true>>();
-    if (name == "posit<24,2>") return f.template operator()<posit<24, 2>>();
-    throw std::invalid_argument("unknown type: " + name);
-}
-
 /// The matrix with a true zero where there is only the rounding of the assembly,
 /// 1e-17 or so, which is below the range of a 16-bit type. The entry itself stays:
 /// without its place in the pattern IC(0) is a worse one, and breaks down sooner.
@@ -289,7 +276,7 @@ void study_refine(application_problem p, solve_options o) {
                 inner.rtol = 1e-2;
                 inner.max_iterations = k;
                 if (!small) return solve(q, inner, type, sums, sums);
-                return with_inner_type(type, [&]<typename T>() {
+                return with_low_type(type, [&]<typename T>() {
                     return with_accumulator<T>(sums, [&]<typename Acc>() { return solve_spd<T, Acc, Acc>(q, inner); });
                 });
                 });

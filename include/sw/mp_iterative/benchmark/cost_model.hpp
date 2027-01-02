@@ -170,6 +170,16 @@ inline op_counts krylov_iteration_cost(krylov_method m, int param, const problem
     return krylov_iteration_cost(m, param, s, pc, accumulator, accumulator);
 }
 
+/// Taking the mean out of n numbers: a dot with ones and a subtraction from each.
+/// The one division is in double, and not counted.
+inline op_counts mean_removal_cost(double n, bool accumulator) {
+    op_counts c;
+    (accumulator ? c.acc_mac : c.mul) = n;
+    c.add = accumulator ? n : 2 * n;
+    c.acc_round = accumulator ? 1 : 0;
+    return c;
+}
+
 /// Nanoseconds per operation of one number type on one machine.
 struct arithmetic_rates {
     double add = 0, mul = 0, div = 0, sqrt = 0, acc_mac = 0, acc_round = 0;

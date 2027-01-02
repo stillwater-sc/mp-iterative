@@ -16,7 +16,7 @@ applications are tracked in the epics linked from each page.
 | [2D recirculating flow](double-glazing-2d.md) | nonsymmetric | eight solvers compared | nonnormality, near-breakdowns |
 | [3D reservoir](reservoir-3d.md) | SPD, ten decades | CG + IC(0) | a converged residual can hide a region that is 95% wrong |
 | [3D elasticity](elasticity-3d.md) | SPD, 81 per row | CG | cancellation in long sums, slender beams |
-| [3D pressure projection](pressure-projection-3d.md) | singular | CG | drift along the null space |
+| [3D pressure projection](pressure-projection-3d.md) | singular | CG + multigrid | drift along the null space |
 | [3D Stokes flow](stokes-3d.md) | symmetric indefinite | MINRES | saddle point |
 | [3D Helmholtz](helmholtz-3d.md) | indefinite, nonnormal | IDR(s), BiCGSTAB(ell) | precision changes the iteration count |
 | [3D semiconductor](semiconductor-3d.md) | nonsymmetric | BiCGSTAB + ILU(0) | twelve decades in one vector |
@@ -66,8 +66,8 @@ shows a third effect: go on for too long and the answer gets worse again.
    about 2 to 6 times of double on eight, and `posit<64,2>` beats it on nine.
 3. **40 bits are not always enough.** `posit<40,2>` fails on elasticity and the quantum orbital,
    and in raw units on the semiconductor. On the heat sink it needs a quire to come close (1.25e-8).
-4. **An exact accumulator helps where rows are long or the system is singular.** It lowers the
-   residual floor about ten times on elasticity, though [the error at most three times](elasticity-3d.md#exact-sums-help-the-residual-far-more-than-the-answer), and stops the drift in the pressure projection. On
+4. **An exact accumulator helps where rows are long.** It lowers the
+   residual floor about ten times on elasticity, though [the error at most three times](elasticity-3d.md#exact-sums-help-the-residual-far-more-than-the-answer). It does [not stop the drift](pressure-projection-3d.md#too-many-iterations) in the pressure projection. On
    Helmholtz it makes no consistent difference.
 5. **Preconditioners can be very short.** Twelve-bit posits cost 11 to 62% more iterations, 16-bit
    posits and floats at most 41%, 16-bit bounded posits and takums up to 47%.
@@ -77,6 +77,9 @@ shows a third effect: go on for too long and the answer gets worse again.
    See [number formats](number-formats.md).
 7. **Posits need sensible units.** Moving the semiconductor from raw densities to units of the doping
    gains `posit<32,2>` four digits.
+
+8. **16 bits can do all the iterating.** On the [pressure projection](pressure-projection-3d.md#a-hundred-time-steps-in-few-bits) CG and multigrid run wholly in
+   `posit<16,2>`, with only the residual and the last step of each mean in double, and leave less than 1e-9 of the divergence in each of 100 time steps.
 
 These are small systems, each run at one size. Larger ones are worse conditioned, and the
 epics exist to find out where these statements stop being true.

@@ -56,12 +56,12 @@ do the norms: MTL5's solvers always compute those in the working type.
 | `bposit<48,6,5>` | 43 | 16 | 80 | 427 | 67 |
 | `bposit<56,6,5>` | 49 | 17 | 135 | 502 | 87 |
 | `bposit<64,6,5>` | 46 | 19 | 148 | 545 | 70 |
-| `takum<24>` | 33 | 18 | 19 | n/a | n/a |
-| `takum<32>` | 27 | 9.7 | 262 | n/a | n/a |
-| `takum<40>` | 24 | 12 | 257 | n/a | n/a |
-| `takum<48>` | 26 | 12 | 257 | n/a | n/a |
-| `takum<56>` | 24 | 12 | 262 | n/a | n/a |
-| `takum<64>` | 24 | 13 | 250 | n/a | n/a |
+| `takum<24>` | 33 | 18 | 19 | 55 | 80 |
+| `takum<32>` | 27 | 9.7 | 262 | 67 | 76 |
+| `takum<40>` | 24 | 12 | 257 | 80 | 80 |
+| `takum<48>` | 26 | 12 | 257 | 92 | 88 |
+| `takum<56>` | 24 | 12 | 262 | 104 | 95 |
+| `takum<64>` | 24 | 13 | 250 | 119 | 76 |
 | `lns<24,15>` | 95 | 1.7 | 1.6 | n/a | n/a |
 | `lns<32,23>` | 115 | 1.6 | 1.4 | n/a | n/a |
 | `lns<40,31>` | 146 | 10 | 2.7 | n/a | n/a |
@@ -71,6 +71,8 @@ do the norms: MTL5's solvers always compute those in the working type.
 | `takum_log<48>` | 75 | 10 | 17 | n/a | n/a |
 
 The quire product in the `double` and `float` rows is Universal's software quire, not hardware.
+The quire columns of the takums were measured later, with a version of Universal whose quires are faster. Compare them with `posit<48,2>` in that version: 107 ns for a product and 147 ns for a
+round-out. "n/a": most products of logarithmic types are irrational, and the binary fixed point of a quire cannot hold those exactly.
 
 ## How good is it?
 

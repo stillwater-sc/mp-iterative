@@ -44,6 +44,9 @@ struct spd_options {
     double rtol = 1e-8;
     int max_iterations = 1000;
     std::shared_ptr<const opaque_precond> own_precond{};   ///< when set, in place of pc
+    /// Of cg on a singular system: take the free constants out of b, of every
+    /// A p and of every M^-1 r, in T. The residual is then that of the b without them.
+    bool mean_free = false;
 };
 
 namespace detail {
@@ -109,6 +112,49 @@ private:
     mutable std::vector<double> r_, z_;
 };
 
+/// Takes the mean out of each free range of a vector, its sum formed in Accumulator.
+template <typename T, typename Accumulator>
+class mean_remover {
+public:
+    explicit mean_remover(const application_problem& p) {
+        for (const auto& [lo, hi] : p.nullspace) ranges_.push_back({lo, mtl::vec::dense_vector<T>(hi - lo, T(1)), mtl::vec::dense_vector<T>(hi - lo)});
+    }
+    template <typename Vec>
+    void operator()(Vec& v) const {
+        for (auto& [lo, ones, part] : ranges_) {
+            for (std::size_t i = 0; i < part.size(); ++i) part(i) = v(lo + i);
+            // Delivered and divided in double: a short type may hold neither the sum nor the
+            // length, which is above 65504 for 48^3 cells. An ordinary sum is formed in T.
+            using delivered = std::conditional_t<std::is_void_v<Accumulator>, T, double>;
+            const T mean(static_cast<double>(mtl::dot<Accumulator, delivered>(ones, part)) / static_cast<double>(part.size()));
+            for (std::size_t i = 0; i < part.size(); ++i) v(lo + i) = part(i) - mean;
+        }
+    }
+
+private:
+    struct range { std::size_t lo; mtl::vec::dense_vector<T> ones, part; };
+    mutable std::vector<range> ranges_;
+};
+
+/// A linear operator, or a preconditioner, whose results have no mean.
+template <typename Operator, typename Remover>
+struct mean_free {
+    const Operator& M;
+    const Remover& remove;
+
+    template <typename Vec>
+    Vec operator*(const Vec& x) const {
+        Vec y = M * x;
+        remove(y);
+        return y;
+    }
+    template <typename VecZ, typename VecR>
+    void solve(VecZ& z, const VecR& r) const {
+        M.solve(z, r);
+        remove(z);
+    }
+};
+
 } // namespace detail
 
 /// observe(k, x, r) sees iterate k as a dense_vector<T> and the relative
@@ -117,6 +163,7 @@ template <typename T, typename MatvecAcc = void, typename DotAcc = void, typenam
 solve_outcome solve_spd(const application_problem& p, const spd_options& o, Observer observe) {
     using vector = mtl::vec::dense_vector<T>;
     if (p.normal_equations) throw std::invalid_argument(p.name + ": solve_spd needs the matrix itself");
+    if (o.mean_free && (o.method != spd_method::cg || p.nullspace.empty())) throw std::invalid_argument(p.name + ": mean_free is for cg on a singular system");
     const std::size_t n = p.n();
     detail::require_range<T>(p);
     const auto A = p.A.matrix<T>();
@@ -130,6 +177,8 @@ solve_outcome solve_spd(const application_problem& p, const spd_options& o, Obse
         if (largest > 0 && std::abs(std::ilogb(largest)) > 32) scale = std::scalbn(1.0, -std::ilogb(largest));
     }
     for (std::size_t i = 0; i < n; ++i) b(i) = T(p.b[i] * scale);
+    const detail::mean_remover<T, DotAcc> remove(p);
+    if (o.mean_free) remove(b);
     const double b_norm = static_cast<double>(mtl::two_norm(b));
 
     using clock = std::chrono::steady_clock;
@@ -189,7 +238,9 @@ solve_outcome solve_spd(const application_problem& p, const spd_options& o, Obse
             const detail::scale_reading_precond<T, std::remove_cvref_t<decltype(M)>> reading{M, b, scale};
             const accumulating_operator<T, MatvecAcc> op(A);
             start = clock::now();
-            mtl::itl::cg<DotAcc>(op, x, b, reading, iter);
+            if (o.mean_free) mtl::itl::cg<DotAcc>(detail::mean_free<std::remove_cvref_t<decltype(op)>, std::remove_cvref_t<decltype(remove)>>{op, remove}, x, b,
+                                                  detail::mean_free<std::remove_cvref_t<decltype(reading)>, std::remove_cvref_t<decltype(remove)>>{reading, remove}, iter);
+            else mtl::itl::cg<DotAcc>(op, x, b, reading, iter);
             stop = clock::now();
         }); break;
     }
@@ -201,7 +252,12 @@ solve_outcome solve_spd(const application_problem& p, const spd_options& o, Obse
     out.x.resize(n);
     std::vector<long double> xl(n);
     for (std::size_t i = 0; i < n; ++i) xl[i] = out.x[i] = static_cast<double>(x(i));
-    out.residual = relative(norm2(double_residual(p, xl, p.b)), norm2(p.b));
+    auto left = double_residual(p, xl, p.b), rhs = p.b;
+    if (o.mean_free) {
+        remove_nullspace(p, left);
+        remove_nullspace(p, rhs);
+    }
+    out.residual = relative(norm2(left), norm2(rhs));
     return out;
 }
 

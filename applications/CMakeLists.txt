@@ -30,3 +30,7 @@ add_subdirectory(krylov/reservoir_3d)
 # 3D elasticity (epic #57): CG on a clamped beam with soft pores, with the 81-term
 # row sums rounded or exact, in a choice of number types.
 add_subdirectory(krylov/elasticity_3d)
+
+# 3D pressure projection (epic #58): CG on the singular system of a closed box,
+# with multigrid and time steps, in a choice of number types.
+add_subdirectory(krylov/pressure_projection_3d)

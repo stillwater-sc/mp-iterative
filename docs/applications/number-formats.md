@@ -15,9 +15,9 @@ the ten problems made of it, and when a logarithmic format is worth having.
 | logarithmic takum, `takum_log<n>` | the takum's taper on a logarithm | about $10^{\pm55}$ | 12 to 48 bits |
 
 Each `lns` of 24 to 48 bits has the range of `float` or `double`, so it can be read against the
-`cfloat` of its width. Universal has an exact accumulator for the first three families only. There
-is none for the takums yet, and there can be none for `lns`: apart from whole powers of two,
-its values and most of their products are irrational, and no fixed-point accumulator holds those exactly.
+`cfloat` of its width. Universal has an exact accumulator, a quire, and a fused multiply-add for the first four families, the linear takum among them.
+There can be no exact accumulator for the last two: apart from whole powers of two, the values of `lns` and `takum_log`
+and most of their products are irrational, and no fixed-point accumulator holds those exactly.
 
 ## Does the format reach 1e-8?
 
@@ -51,6 +51,10 @@ arithmetic alone sets the floor:
 The other three behave differently. The semiconductor in raw units turns the order around: there
 the takums and the b-posit go about 300 times *lower* than the posit. On the pressure
 projection the floor is drift along the null space, and on Helmholtz the iteration itself is erratic.
+
+**With a quire the linear takum gains where the posit does**, and once where it does not. `takum<40>` and `posit<40,2>` both lower their floor on elasticity, 6 and 9 times, and on the heat sink, 4 and 5 times.
+On the heat sink `takum<48>` goes from 6.8e-10 to 9.4e-11, below the 4.2e-10 of `posit<48,2>`, which gains nothing. The error does not follow: 7.4e-11 for the takum and 2.6e-11 for the posit.
+On Stokes, the reservoir and the quantum orbital a quire changes either floor by less than a factor of two in 40 and 48 bits.
 
 So the posit is the most accurate when the numbers are near 1, and the takum gives up a factor of about
 two to be safe when they are not. That makes **takum the better default for a problem nobody has

@@ -63,6 +63,22 @@ auto with_ic0_type(const std::string& name, F f) {
     return with_type(name, f);
 }
 
+/// The types too short for a whole solve, but not for one inside a refinement or
+/// to a loose tolerance. with_type does not know them.
+inline const std::vector<std::string> low_solve_types{"cfloat<16,5>", "posit<16,2>", "posit<20,2>", "cfloat<24,8>", "posit<24,2>"};
+
+/// Calls f.template operator()<T>() for one of them.
+template <typename F>
+auto with_low_type(const std::string& name, F f) {
+    using namespace sw::universal;
+    if (name == "cfloat<16,5>") return f.template operator()<cfloat<16, 5, std::uint16_t, true>>();
+    if (name == "posit<16,2>") return f.template operator()<posit<16, 2>>();
+    if (name == "posit<20,2>") return f.template operator()<posit<20, 2>>();
+    if (name == "cfloat<24,8>") return f.template operator()<cfloat<24, 8, std::uint32_t, true>>();
+    if (name == "posit<24,2>") return f.template operator()<posit<24, 2>>();
+    throw std::invalid_argument("unknown type: " + name);
+}
+
 /// Bits of the type called `name`: the first number in the angle brackets.
 inline int bits_of(const std::string& name) {
     if (name == "double") return 64;
@@ -154,6 +170,7 @@ inline solve_outcome solve(const application_problem& p, const solve_options& o,
                            const std::string& matvec = "naive", const std::string& dot = "naive", const iterate_observer& observe = {}) {
     if (o.scaled) {
         if (o.own_precond) throw std::invalid_argument(p.name + ": a preconditioner of A does not fit S A S");
+        if (o.mean_free) throw std::invalid_argument(p.name + ": the free constant of A is not that of S A S");
         const auto scaled = scaled_by_diagonal(p);
         const auto back = [&e = scaled.second](std::vector<double> y) {
             for (std::size_t i = 0; i < y.size(); ++i) y[i] = std::ldexp(y[i], e[i]);
@@ -218,10 +235,11 @@ inline std::vector<std::string> study_types(const std::string& only) {
 }
 
 /// Each pair of accumulators in each type that has them, as CSV on stdout.
-inline void study_accumulators(const application_problem& p, const solve_options& o, const std::string& only) {
+/// in(type) gives the options of a solve in that type, `base` the iterations of double.
+inline void study_accumulators(const application_problem& p, const std::function<solve_options(const std::string&)>& in, const std::string& only, int base) {
     std::printf("type,matvec,dot,iterations,residual,floor_residual,seconds\n");
-    const int base = baseline_iterations(p, o);
-    for (const auto& type : study_types(only))
+    for (const auto& type : study_types(only)) {
+        const auto o = in(type);
         for (const char* matvec : {"naive", "fma", "quire"})
             for (const char* dot : {"naive", "fma", "quire"}) {
                 if (!has_accumulator(type, matvec) || !has_accumulator(type, dot)) continue;
@@ -230,6 +248,11 @@ inline void study_accumulators(const application_problem& p, const solve_options
                             r.seconds);
                 std::fflush(stdout);
             }
+    }
+}
+
+inline void study_accumulators(const application_problem& p, const solve_options& o, const std::string& only) {
+    study_accumulators(p, [&](const std::string&) { return o; }, only, baseline_iterations(p, o));
 }
 
 /// The run time of CG, estimated and measured, as CSV on stdout. The estimate
