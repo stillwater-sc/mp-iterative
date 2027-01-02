@@ -60,7 +60,7 @@ The runs have no tolerance and 2.5 times double's iterations, as in the "lowest 
 - **Soft pores are harmless.** Without a preconditioner they cost up to 3.5 times the iterations, but the diagonal knows about them: with Jacobi it is 102 iterations for a solid
   beam and 109 for pores a million times softer than the beam. No number type notices the difference.
 
-## Exact sums cure the residual, not the answer
+## Exact sums help the residual far more than the answer
 
 A quire adds up the products of a row without any rounding, and rounds once at the end. With 81 terms per row this should be its best case, and in the residual it is:
 the floor falls 11 times for `posit<32,2>`, 9 times for `posit<40,2>` and 7 times for `cfloat<48,11>`. Now look at the displacements.
@@ -75,10 +75,11 @@ the floor falls 11 times for `posit<32,2>`, 9 times for `posit<40,2>` and 7 time
 | `cfloat<48,11>` | 2.4e-8 | 2.0e-8 | 2.0e-8 |
 | `posit<48,2>` | 3.2e-10 | 1.5e-10 | 1.4e-10 |
 
-The last column is the error of a *perfect* solver that is handed the matrix in that type. With a quire, CG is that perfect solver. **What is left is not the
-arithmetic but the matrix**: its entries were rounded before the first iteration. In `posit<32,2>` ordinary sums are as good already.
+The last column is the error of a *perfect* solver that is handed the matrix in that type. With a quire, CG is that perfect solver: the error
+falls 2 to 3 times for `cfloat<40,8>`, `posit<40,2>` and `posit<48,2>`, and then stops. **What is left is not the arithmetic but the matrix**: its entries were rounded
+before the first iteration. For `posit<32,2>` and `cfloat<48,11>` ordinary sums are at that limit already, or close to it, and the quire gains next to nothing.
 
-So a quire is worth its hardware here if the matrix is held in more bits than the vectors, or if the loop around it computes its residuals with the matrix in double. In
+So a quire gains more here if the matrix is held in more bits than the vectors, or if the loop around it computes its residuals with the matrix in double. In
 the second case it pays at once: see [refinement](#all-of-cg-in-few-bits-inside-double-refinement).
 
 Where the quire goes matters as well. In $Ax$ alone it does all the good for the 40- and 48-bit types. `posit<32,2>` needs it in the dot products too (`--study accumulators`).
@@ -233,7 +234,7 @@ Residuals and updates in double, and around them CG wholly in the type, each tim
 - CG in `posit<48,2>` with IC(0) held in 8 bits takes 56 iterations. The preconditioner then moves an eighth of the data it would in double.
 - CG in `posit<32,2>` with IC(0), inside double refinement, takes 98.
 
-**Hardware candidate:** An 81-term exact dot-product unit, for the inner solves of a refinement with a cheap preconditioner. On its own it lowers the residual and not the error. See [hardware opportunities](hardware.md).
+**Hardware candidate:** An 81-term exact dot-product unit, for the inner solves of a refinement with a cheap preconditioner. On its own it lowers the residual about ten times, and the error at most three. See [hardware opportunities](hardware.md).
 
 ## What a run costs
 

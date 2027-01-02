@@ -199,7 +199,7 @@ inline bool is_symmetric(const assembly& A) {
         for (const auto& [j, v] : A.row(i)) {
             const auto mirrored = A.row(j).find(i);
             const double w = mirrored == A.row(j).end() ? 0.0 : mirrored->second;
-            if (!(std::abs(v - w) <= 1e-12 * std::sqrt(std::abs(A.diagonal(i) * A.diagonal(j))))) return false;
+            if (!(std::abs(v - w) <= 1e-12 * std::sqrt(std::abs(A.diagonal(i))) * std::sqrt(std::abs(A.diagonal(j))))) return false;
         }
     return true;
 }

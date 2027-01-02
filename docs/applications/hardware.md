@@ -88,8 +88,8 @@ the ten problems `posit<48,2>` reached a residual 20 to 120 times below `cfloat<
    [all eight nonsymmetric solvers take 8-bit factors](double-glazing-2d.md#every-solver-takes-8-bit-factors-if-it-applies-them-in-double).
 2. **A 20- to 24-bit posit Krylov core** inside a 64-bit residual loop. `posit<24,2>` served nine of
    ten problems at a third of double's width, for 0.99 to 3.6 times the iterations.
-3. **An exact dot-product unit for 81-term rows**, for [elasticity](elasticity-3d.md). By itself it lowers the residual and
-   [not the error](elasticity-3d.md#exact-sums-cure-the-residual-not-the-answer), which the rounded matrix sets. Inside a double refinement it
+3. **An exact dot-product unit for 81-term rows**, for [elasticity](elasticity-3d.md). By itself it lowers the residual about ten times and
+   [the error at most three](elasticity-3d.md#exact-sums-help-the-residual-far-more-than-the-answer), since the matrix is rounded. Inside a double refinement it
    saves 30% of the iterations of `posit<32,2>` with Jacobi. Its emulated
    cost says nothing about its hardware cost: a quire is a wide fixed-point adder.
 4. **A 48-bit posit vector unit** as a drop-in for double at engineering tolerances.
