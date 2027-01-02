@@ -408,7 +408,7 @@ int main(int argc, char* argv[]) try {
     const auto reference = reference_solution(p);
     output_files out(cl);
     out.iterate(-1, reference);
-    if (out.trace.is_open()) out.trace << "iteration,solver_residual,true_residual,forward_error,energy_error,constant_part\n";
+    if (out.trace.is_open()) out.trace << "iteration,solver_residual,reachable_residual,forward_error,energy_error,constant_part\n";
     const iterate_observer write = [&](int k, const std::vector<double>& x, double believed) {
         out.iterate(k, x);
         if (!out.trace.is_open()) return;
