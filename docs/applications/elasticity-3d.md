@@ -117,8 +117,16 @@ run and one of 2.5 times double's iterations.
 
 "n/a": Universal has no exact accumulator for that type. [Number formats](number-formats.md) compares the families.
 
-**With IC(0)** the floors stay where they are, and `posit<48,2>` and `takum<48>` take 55 iterations like double. **On the finer grid** of 18,252 unknowns `posit<48,2>` takes 217
-iterations against 215, with its floor up from 2.2e-9 to 6.7e-9. `takum<48>` also takes 217.
+**With IC(0)** the floors stay where they are, and `posit<48,2>` and `takum<48>` take 55 iterations like double. **On finer grids** the gap to double opens:
+
+| unknowns | double | `posit<48,2>` | its residual floor | `takum<48>` |
+|---|---|---|---|---|
+| 2,646 | 109 | 110 | 2.2e-9 | 110 |
+| 18,252 | 215 | 217 | 6.7e-9 | 217 |
+| 135,000 | 426 | 525 | not measured | not measured |
+
+With 135,000 unknowns the tolerance is close to the floor, and `posit<48,2>` pays 23% more iterations to get there. There IC(0), held in `posit<8,2>` and
+applied in `float`, takes 251 iterations. In double it takes 212.
 
 **The tip is as wrong as the rest of the beam.** In double, CG gets the deflection right to 2e-14 where the field has 1e-11, since
 its error goes with the square of the energy error. In low precision that bonus is gone. Rounding the matrix makes the beam a little stiffer or softer, and the tip shows all of it: 7e-6 in `posit<32,2>`, 6e-5 in `float`. For most
@@ -249,6 +257,7 @@ The application measures the speed of a type first and then sets the estimate ne
 | 2,646 | `takum<48>` | ordinary | 110 | 0.6 s | 0.8 s | 1.41 |
 | 18,252 | `posit<48,2>` | ordinary | 217 | 32 s | 36 s | 1.10 |
 | 18,252 | `posit<48,2>` | quire | 216 | 33 s | 31 s | 0.93 |
+| 135,000 | `posit<48,2>` | ordinary | 525 | 10.1 min | 11.4 min | 1.13 |
 
 **The quire is free in emulation now.** The first table was made with an older version of Universal, in which exact sums took about four times as long. Here they take as long as
 ordinary ones, so its last column is too high.

@@ -219,6 +219,7 @@ const std::vector<std::string> low_types{"posit<8,2>", "cfloat<8,4>", "posit<12,
 // only stores the factor of IC(0), which double computes and applies.
 void study_precond(const application_problem& p, solve_options o) {
     std::printf("type,scaled,jacobi,block,ssor,ic0,ic0_stored\n");
+    o.scaled = false; // both are in the table
     const int plain = baseline_iterations(p, o);
     const auto scaled = scaled_by_diagonal(p).first;
     std::vector<std::string> types = low_types;

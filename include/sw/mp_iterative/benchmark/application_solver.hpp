@@ -191,9 +191,26 @@ inline double norm2(const std::vector<double>& v) {
 /// value / scale, or the absolute value when the scale is zero.
 inline double relative(double value, double scale) { return scale > 0 ? value / scale : value; }
 
+namespace detail {
+
+/// Is A its own transpose, but for the rounding of its assembly?
+inline bool is_symmetric(const assembly& A) {
+    for (std::size_t i = 0; i < A.num_rows(); ++i)
+        for (const auto& [j, v] : A.row(i)) {
+            const auto mirrored = A.row(j).find(i);
+            const double w = mirrored == A.row(j).end() ? 0.0 : mirrored->second;
+            if (!(std::abs(v - w) <= 1e-12 * std::sqrt(std::abs(A.diagonal(i) * A.diagonal(j))))) return false;
+        }
+    return true;
+}
+
+} // namespace detail
+
 /// Solve A x = rhs with an explicit method, parameter and preconditioner, the
-/// latter in PrecondT. The normal equations are only solved without one: p.A is
-/// the projector there, not the matrix a preconditioner would approximate.
+/// latter in PrecondT. BiCG and QMR take SSOR for a symmetric matrix only, since
+/// MTL5 has no adjoint of it for another. The normal equations are only solved
+/// without one: p.A is the projector there, not the matrix a preconditioner
+/// would approximate.
 ///
 /// observe(k, x, r), when given, is called once per iteration with the solver's
 /// x and the relative residual norm it goes by. See observing_iteration.hpp for
@@ -206,6 +223,8 @@ solve_outcome solve_application(const application_problem& p, krylov_method meth
     using vector = mtl::vec::dense_vector<T>;
     if (p.normal_equations && pc != precond::none)
         throw std::invalid_argument(p.name + ": the normal equations take no preconditioner");
+    if (pc == precond::ssor && (method == krylov_method::bicg || method == krylov_method::qmr) && !detail::is_symmetric(p.A))
+        throw std::invalid_argument(p.name + ": BiCG and QMR take SSOR for a symmetric matrix only");
     const std::size_t n = p.n();
     const auto A = p.A.matrix<T>();
     const auto M = [&] {

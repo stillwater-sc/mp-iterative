@@ -123,9 +123,11 @@ void preconditioners() {
     // At 0.45 the factor survives only with the entries that are zero but for rounding.
     const auto stiff = elasticity_3d(4, 0.45);
     auto rounded = with(precond::ic0);
-    const int in_double = solve(stiff, rounded).iterations;
+    const auto in_double = solve(stiff, rounded);
     rounded.own_precond = make_rounded(stiff, precond::ic0, "float");
-    check(solve(stiff, rounded).iterations <= in_double * 1.1 + 1, "rounding keeps the pattern of IC(0)");
+    const auto in_float = solve(stiff, rounded);
+    check(in_double.error_code == 0 && in_double.residual < 2e-8 && in_float.error_code == 0 && in_float.residual < 2e-8, "IC(0) at a Poisson's ratio of 0.45");
+    check(in_float.iterations <= in_double.iterations * 1.1 + 1, "rounding keeps the pattern of IC(0)");
     assembly large(3, 3);
     for (std::size_t i = 0; i < 3; ++i) large.add(i, i, 1e100);
     const application_problem q{"large", large, {1, 1, 1}, krylov_method::cg};

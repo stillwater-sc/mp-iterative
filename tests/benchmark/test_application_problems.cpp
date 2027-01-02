@@ -129,6 +129,12 @@ int main() {
     const auto scan = tomography_3d(6);
     check(throws([&] { solve_application<double>(scan, scan.method, scan.param, precond::jacobi, 1e-8, 10, scan.b); }),
           "the normal equations refuse a preconditioner");
+    const auto flow = double_glazing_2d(8);
+    const auto beam = elasticity_3d(3);
+    for (const auto method : {krylov_method::bicg, krylov_method::qmr}) {
+        check(throws([&] { solve_application<double>(flow, method, 0, precond::ssor, 1e-8, 500, flow.b); }), "no adjoint of SSOR for a nonsymmetric matrix");
+        check(solve_application<double>(beam, method, 0, precond::ssor, 1e-8, 500, beam.b).error_code == 0, "SSOR in BiCG and QMR for a symmetric one");
+    }
 
     // Even the smallest heat sink is heated.
     for (std::size_t m = 4; m <= 24; ++m) check(norm2(heat_sink_2d(m).b) > 0, "heat sink: heated at m = " + std::to_string(m));
