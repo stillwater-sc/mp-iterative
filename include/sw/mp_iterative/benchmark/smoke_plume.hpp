@@ -43,7 +43,7 @@ public:
         for (std::size_t k = 1; k < box_.cells[2]; ++k)
             for (std::size_t j = 0; j < box_.cells[1]; ++j)
                 for (std::size_t i = 0; i < box_.cells[0]; ++i)
-                    velocity_[2][faces(2)(i, j, k)] += lift_ * (smoke_[cell(i, j, k - 1)] + smoke_[cell(i, j, k)]) / 2;
+                    if (open(2, {i, j, k})) velocity_[2][faces(2)(i, j, k)] += lift_ * (smoke_[cell(i, j, k - 1)] + smoke_[cell(i, j, k)]) / 2;
         carry();
         enter();
         auto b = inflow();

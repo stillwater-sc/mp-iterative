@@ -23,8 +23,8 @@ namespace sw::mp_iterative::benchmark {
 
 /// Calls f.template operator()<T, Quire>(name, bits) for each type whose name
 /// is `filter`, or for all when it is "all"; throws std::invalid_argument when
-/// there is none. Quire is the exact accumulator, or void: Universal has none for
-/// the takums, and an lns product is not a binary fraction, so not exact in one.
+/// there is none. Quire is the exact accumulator, or void: products of lns and of
+/// logarithmic takums are not binary fractions, so not exact in one.
 template <typename F>
 void for_each_number_type(const std::string& filter, F f) {
     using namespace sw::universal;
@@ -52,12 +52,12 @@ void for_each_number_type(const std::string& filter, F f) {
     one.template operator()<bposit<48, 6, 5>>("bposit<48,6,5>", 48);
     one.template operator()<bposit<56, 6, 5>>("bposit<56,6,5>", 56);
     one.template operator()<bposit<64, 6, 5>>("bposit<64,6,5>", 64);
-    naive.template operator()<takum<24>>("takum<24>", 24);
-    naive.template operator()<takum<32>>("takum<32>", 32);
-    naive.template operator()<takum<40>>("takum<40>", 40);
-    naive.template operator()<takum<48>>("takum<48>", 48);
-    naive.template operator()<takum<56>>("takum<56>", 56);
-    naive.template operator()<takum<64>>("takum<64>", 64);
+    one.template operator()<takum<24>>("takum<24>", 24);
+    one.template operator()<takum<32>>("takum<32>", 32);
+    one.template operator()<takum<40>>("takum<40>", 40);
+    one.template operator()<takum<48>>("takum<48>", 48);
+    one.template operator()<takum<56>>("takum<56>", 56);
+    one.template operator()<takum<64>>("takum<64>", 64);
     naive.template operator()<lns<24, 15, std::uint32_t>>("lns<24,15>", 24);
     naive.template operator()<lns<32, 23, std::uint32_t>>("lns<32,23>", 32);
     naive.template operator()<lns<40, 31, std::uint32_t>>("lns<40,31>", 40);

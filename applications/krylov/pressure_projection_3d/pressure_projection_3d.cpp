@@ -310,7 +310,8 @@ void study_bits(const setup& c, solve_options o) {
 // Iterations are those of all inner solves together.
 void study_refine(const setup& c, const solve_options& o, double loose) {
     std::printf("type,sums,converged,corrections,iterations,double_iterations,residual\n");
-    const auto& p = c.box.problem;
+    auto p = c.box.problem;
+    if (o.mean_free) remove_nullspace(p, p.b);   // what no pressure can remove
     const int base = baseline_iterations(p, c.in(o, "double"));
     auto types = low_solve_types;
     types.insert(types.end(), {"float", "posit<32,2>"});

@@ -112,27 +112,27 @@ run and one of 2.5 times double's iterations.
 | `float` | not reached | 1.7e-03 | 1.7e-03 | 9.2e-07 |
 | `posit<32,2>` | not reached | 2.8e-02 | 2.7e-05 | 5.5e-08 |
 | `bposit<32,6,5>` | not reached | 9.2e-06 | 9.1e-06 | 4.4e-07 |
-| `takum<32>` | not reached | 5.7e-04 | 1.9e-06 | n/a |
+| `takum<32>` | not reached | 5.7e-04 | 1.9e-06 | 1.1e-07 |
 | `takum_log<32>` | not reached | 1.5e-06 | 1.5e-06 | n/a |
 | `lns<32,23>` | not reached | 3.5e-06 | 3.5e-06 | n/a |
 | `cfloat<40,8>` | 82 | 8.2e-09 | 8.2e-09 | 7.9e-09 |
 | `posit<40,2>` | 79 | 8.9e-09 | 8.9e-09 | 8.3e-09 |
 | `bposit<40,6,5>` | 80 | 7.8e-09 | 7.8e-09 | 7.1e-09 |
-| `takum<40>` | 79 | 9.6e-09 | 9.6e-09 | n/a |
+| `takum<40>` | 79 | 9.6e-09 | 9.6e-09 | 8.9e-09 |
 | `takum_log<40>` | 79 | 9.8e-09 | 6.8e-09 | n/a |
 | `lns<40,31>` | 81 | 8.4e-09 | 8.4e-09 | n/a |
 | `cfloat<48,11>` | 79 | 8.7e-09 | 1.5e-09 | 8.1e-09 |
 | `posit<48,2>` | 79 | 8.0e-09 | 8.0e-09 | 8.0e-09 |
 | `bposit<48,6,5>` | 79 | 8.2e-09 | 8.2e-09 | 8.0e-09 |
-| `takum<48>` | 79 | 8.3e-09 | 8.3e-09 | n/a |
+| `takum<48>` | 79 | 8.3e-09 | 8.3e-09 | 8.0e-09 |
 | `takum_log<48>` | 79 | 8.2e-09 | 1.1e-10 | n/a |
 | `lns<48,36>` | 79 | 8.8e-09 | 1.6e-09 | n/a |
 | `posit<56,2>` | 79 | 8.0e-09 | 6.2e-09 | 8.0e-09 |
 | `bposit<56,6,5>` | 79 | 8.0e-09 | 2.7e-09 | 8.0e-09 |
-| `takum<56>` | 79 | 8.0e-09 | 8.0e-09 | n/a |
+| `takum<56>` | 79 | 8.0e-09 | 8.0e-09 | 8.0e-09 |
 | `double` | 79 | 8.0e-09 | 2.5e-09 | 8.0e-09 |
 
-"n/a": Universal has no exact accumulator for that type. [Number formats](number-formats.md) compares the families.
+"n/a": no exact accumulator can hold the products of a logarithmic type, which are irrational. [Number formats](number-formats.md) compares the families.
 
 **These runs kept the constant.** With it removed the iterations to 1e-8 are the same, but the lowest residual is a property of the type again, and not of when the drift began. These are from the application, which makes the longer
 run only for types that reached 1e-8. The prototype above makes it for all, and that is why `float` and `posit<32,2>` differ there:
@@ -140,10 +140,11 @@ run only for types that reached 1e-8. The prototype above makes it for all, and 
 | type | kept | kept, quire | removed | removed, quire |
 |---|---|---|---|---|
 | `float` | 1.7e-3 | not run | 8.6e-6 | not run |
-| `posit<32,2>` | 2.8e-2 | 5.5e-8 | 1.6e-7 | 5.5e-8 |
+| `posit<32,2>` | 2.8e-2 | 5.5e-8 | 1.6e-7 | 5.7e-8 |
 | `cfloat<40,8>` | 8.2e-9 | 7.9e-9 | 8.1e-9 | 7.9e-9 |
 | `posit<40,2>` | 8.9e-9 | 8.3e-9 | 2.4e-9 | 2.4e-9 |
-| `posit<48,2>` | 8.0e-9 | 8.0e-9 | 1.0e-11 | 9.8e-12 |
+| `posit<48,2>` | 8.0e-9 | 8.0e-9 | 1.0e-11 | 1.0e-11 |
+| `takum<48>` | 8.3e-9 | 8.0e-9 | 2.0e-11 | 1.9e-11 |
 | `double` | 2.5e-9 | 8.0e-9 | 2.0e-14 | not run |
 
 `posit<32,2>` has 50 times less residual than `float` in the same 32 bits. The quire gains a factor of 3 there, and next to nothing in 40 and 48 bits: rows of seven small whole numbers leave it little to do.
@@ -214,7 +215,7 @@ One projection to 1e-8, all of CG and multigrid in the type and the residuals in
 - **16 bits run out of digits at 32 cells per side**, if each solve must gain two of them. If it must gain only one they still work, at the price of more products in double: 8 instead of 4.
 - **The posit does without a quire, the float does not.** Near 1 `posit<16,2>` has one bit of fraction more than `cfloat<16,5>`, and it has a far wider range. Which of the two decides was not tested.
 - **It holds over 100 steps too.** At 32 cells per side and a tolerance of 1e-6, `posit<16,2>` takes 19.1 iterations per step to double's 15.3. `cfloat<16,5>` diverges in step 89.
-- **With Jacobi instead of multigrid** `posit<16,2>` needs the quire at 32 cells, and takes 345 iterations. A good preconditioner also saves bits: fewer iterations round less.
+- **With Jacobi instead of multigrid** `posit<16,2>` needs the quire at 32 cells, and takes 334 iterations. A good preconditioner also saves bits: fewer iterations round less.
 
 ## How few bits does the preconditioner need?
 
@@ -262,7 +263,7 @@ throughout. "Fails" means not within five times that.
 | `posit<32,2>` | 125 |
 | `float` | 125 |
 
-Here each inner solve goes to 1e-2 and sums are ordinary. To 1e-1, `posit<16,2>` converges as well, in 198 iterations (161 with a quire).
+Here each inner solve goes to 1e-2 and sums are ordinary. To 1e-1, `posit<16,2>` converges as well, in 198 iterations (167 with a quire).
 
 **Hardware candidate:** A matrix-free 16-bit stencil engine that runs CG and the V-cycles, beside one unit in double for the divergence. With posits it needs no
 exact accumulator up to 110,592 unknowns. Smallest hardware, largest number of solves. See [hardware opportunities](hardware.md).

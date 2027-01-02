@@ -10,6 +10,8 @@
 #include <string>
 #include <vector>
 
+#include <universal/number/takum/takum_log.hpp>
+
 #include <sw/mp_iterative/benchmark/cell_multigrid.hpp>
 #include <sw/mp_iterative/benchmark/counting_scalar.hpp>
 #include <sw/mp_iterative/benchmark/smoke_plume.hpp>
@@ -75,6 +77,7 @@ void boxes() {
 
     check(refused([] { closed_box({5, 2, 2}, [](std::size_t i, std::size_t, std::size_t) { return i == 2; }); }), "two rooms have two constants");
     check(refused([] { closed_box({2, 2, 2}, [](std::size_t, std::size_t, std::size_t) { return true; }); }), "no fluid");
+    check(refused([] { closed_box({std::size_t(1) << 32, std::size_t(1) << 32, 1}); }) && refused([] { closed_box({4, 0, 4}); }), "a size that wraps, or none");
     check(refused([] { projection_case(1); }) && refused([] { projection_case(8, {.obstacle = 0.4}); }) && refused([] { projection_case(8, {.leak = -1}); }),
           "sizes out of range");
 }
@@ -115,6 +118,24 @@ void long_range() {
     for (std::size_t i = 0; i < n; ++i) v(i) = half(i % 2 ? 0.75 : -0.25);
     benchmark::detail::mean_remover<half, sw::universal::quire<half>>{p}(v);
     check(static_cast<double>(v(0)) == -0.5 && static_cast<double>(v(1)) == 0.5, "the mean of more values than the type can count");
+    // Here the sum is too large as well. Only a quire holds it.
+    for (std::size_t i = 0; i < n; ++i) v(i) = half(i % 2 ? 1.5 : 0.5);
+    benchmark::detail::mean_remover<half, sw::universal::quire<half>>{p}(v);
+    check(static_cast<double>(v(0)) == -0.5 && static_cast<double>(v(1)) == 0.5, "the mean of a sum beyond the type's range");
+}
+
+// The linear takum has a fused multiply-add and an exact quire; the logarithmic one can have no quire.
+void takum_sums() {
+    using sw::universal::takum;
+    using Quire = exact_accumulator<takum<32>>::type;
+    check(accumulator_exists<takum<32>>("fma") && accumulator_exists<takum<32>>("quire"), "a takum has an fma and a quire");
+    check(!accumulator_exists<sw::universal::takum_log<32>>("quire"), "a logarithmic takum has no quire");
+    mtl::vec::dense_vector<takum<32>> a(3), b(3, takum<32>(1));
+    a(0) = takum<32>(1e9);
+    a(1) = takum<32>(1e-9);
+    a(2) = -a(0);
+    check(mtl::dot<Quire, takum<32>>(a, b) == a(1), "the quire keeps what a takum sum loses");
+    check(mtl::dot<void, takum<32>>(a, b) != a(1), "and an ordinary sum does lose it");
 }
 
 void multigrid() {
@@ -148,7 +169,9 @@ void multigrid() {
         }
         check(std::abs(uMv - vMu) < 1e-12 * uMu && uMu > 0, "a V-cycle is symmetric and positive");
 
-        const int jacobi = solve(box.problem, with(true)).iterations;
+        const auto diagonal = solve(box.problem, with(true));
+        check(diagonal.error_code == 0, "Jacobi converges");
+        const int jacobi = diagonal.iterations;
         const auto count = [&](const char* type) {
             auto o = with(true);
             o.own_precond = make_multigrid(h, type);
@@ -203,6 +226,16 @@ void steps() {
     const int cold = flow<double>(open, 1e-3, false, 0), warm = flow<double>(open, 1e-3, true, 0);
     check(warm < cold, "a warm start takes " + std::to_string(warm) + " iterations, a cold one " + std::to_string(cold));
     flow<double>(sphere, 1e-6, true, 0);
+
+    // Under a solid lid in the smoke nothing lifts: the faces beside solid cells stay still.
+    const auto lid = closed_box({8, 8, 8}, [](std::size_t i, std::size_t j, std::size_t k) { return k == 1 && i > 1 && i < 6 && j > 1 && j < 6; });
+    smoke_plume under(lid);
+    bool still = true;
+    under.step(1e-3, false, [&](const std::vector<double>& b, double) { return std::vector<double>(b.size(), 0.0); });
+    for (std::size_t j = 2; j < 6; ++j)
+        for (std::size_t i = 2; i < 6; ++i)
+            for (const std::size_t k : {1, 2}) still = still && under.velocity()[2][i + 8 * (j + 8 * k)] == 0;
+    check(still, "no flow through a solid face");
     flow<sw::universal::posit<20, 2>>(open, 1e-9, true, 1e-2);   // three times what it can do in one solve
 }
 
@@ -212,6 +245,7 @@ int main() {
     boxes();
     constants();
     long_range();
+    takum_sums();
     multigrid();
     steps();
     if (g_failures) { std::cerr << g_failures << " check(s) failed\n"; return EXIT_FAILURE; }

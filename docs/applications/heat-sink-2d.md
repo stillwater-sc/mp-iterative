@@ -70,27 +70,27 @@ run and one of 2.5 times double's iterations.
 | `float` | not reached | 1.7e-04 | 1.7e-04 | 2.7e-05 |
 | `posit<32,2>` | not reached | 1.3e-05 | 1.3e-05 | 2.7e-06 |
 | `bposit<32,6,5>` | not reached | 8.6e-05 | 8.6e-05 | 1.3e-05 |
-| `takum<32>` | not reached | 2.9e-05 | 2.9e-05 | n/a |
+| `takum<32>` | not reached | 2.9e-05 | 2.9e-05 | 4.4e-06 |
 | `takum_log<32>` | not reached | 3.0e-05 | 3.0e-05 | n/a |
 | `lns<32,23>` | not reached | 1.4e-04 | 1.4e-04 | n/a |
 | `cfloat<40,8>` | not reached | 6.6e-07 | 6.6e-07 | 9.4e-08 |
 | `posit<40,2>` | not reached | 5.8e-08 | 5.8e-08 | 1.2e-08 |
 | `bposit<40,6,5>` | not reached | 3.0e-07 | 3.0e-07 | 4.6e-08 |
-| `takum<40>` | not reached | 8.9e-08 | 8.9e-08 | n/a |
+| `takum<40>` | not reached | 8.9e-08 | 8.9e-08 | 2.1e-08 |
 | `takum_log<40>` | not reached | 1.0e-07 | 1.0e-07 | n/a |
 | `lns<40,31>` | not reached | 2.4e-07 | 2.4e-07 | n/a |
 | `cfloat<48,11>` | 340 | 8.7e-09 | 8.7e-09 | 8.1e-09 |
 | `posit<48,2>` | 338 | 8.4e-09 | 4.3e-10 | 4.2e-10 |
 | `bposit<48,6,5>` | 338 | 9.1e-09 | 3.3e-09 | 3.4e-09 |
-| `takum<48>` | 338 | 8.4e-09 | 6.8e-10 | n/a |
+| `takum<48>` | 338 | 8.4e-09 | 6.8e-10 | 9.4e-11 |
 | `takum_log<48>` | 338 | 8.4e-09 | 7.4e-10 | n/a |
 | `lns<48,36>` | 340 | 8.7e-09 | 8.7e-09 | n/a |
 | `posit<56,2>` | 338 | 8.4e-09 | 1.7e-12 | 1.7e-12 |
 | `bposit<56,6,5>` | 338 | 8.4e-09 | 1.3e-11 | 1.3e-11 |
-| `takum<56>` | 338 | 8.4e-09 | 1.6e-12 | n/a |
+| `takum<56>` | 338 | 8.4e-09 | 1.6e-12 | 3.7e-13 |
 | `double` | 338 | 8.4e-09 | 2.9e-13 | 1.0e-13 |
 
-"n/a": Universal has no exact accumulator for that type. [Number formats](number-formats.md) compares the families.
+"n/a": no exact accumulator can hold the products of a logarithmic type, which are irrational. [Number formats](number-formats.md) compares the families.
 
 ## Convergence, and where it stops
 
@@ -270,10 +270,11 @@ an i7-12700K, to 1e-8:
 | 96² | 9,216 | `posit<48,2>` | 681 (680) | 7.7 s | 8.3 s | 18 s |
 | 192² | 36,864 | `posit<48,2>` | 1,419 (1,418) | 64 s | 68 s | 153 s |
 | 192² | 36,864 | `posit<56,2>` | 1,418 (1,418) | 69 s | 81 s | 176 s |
-| 192² | 36,864 | `takum<48>` | 1,420 (1,418) | 18 s | 25 s | n/a |
+| 192² | 36,864 | `takum<48>` | 1,420 (1,418) | 18 s | 25 s | 43 s |
 
 Twice the grid is eight times the time: four times the unknowns and twice the iterations. Per iteration, posits with ordinary sums took 7 to 22%
 longer than the model says, and with a quire 1 to 13% less. `takum<48>` took 39 to 48% longer.
+Its quire was timed later than the others, with a version of Universal in which all quires are about four times as fast.
 
 ## Does the answer hold on a finer grid?
 

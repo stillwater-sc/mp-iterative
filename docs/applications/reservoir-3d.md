@@ -117,27 +117,27 @@ run and one of 2.5 times double's iterations.
 | `float` | not reached | 1.7e-06 | 1.7e-06 | 3.6e-07 |
 | `posit<32,2>` | not reached | 1.7e-07 | 1.7e-07 | 9.9e-08 |
 | `bposit<32,6,5>` | not reached | 7.0e-07 | 7.0e-07 | 2.1e-07 |
-| `takum<32>` | not reached | 3.5e-07 | 3.5e-07 | n/a |
+| `takum<32>` | not reached | 3.5e-07 | 3.5e-07 | 2.1e-07 |
 | `takum_log<32>` | not reached | 2.2e-07 | 2.2e-07 | n/a |
 | `lns<32,23>` | not reached | 1.2e-06 | 1.2e-06 | n/a |
 | `cfloat<40,8>` | 138 | 5.7e-09 | 5.7e-09 | 6.9e-09 |
 | `posit<40,2>` | 136 | 6.5e-09 | 6.7e-10 | 6.4e-10 |
 | `bposit<40,6,5>` | 137 | 7.5e-09 | 4.6e-09 | 4.6e-09 |
-| `takum<40>` | 136 | 8.4e-09 | 1.2e-09 | n/a |
+| `takum<40>` | 136 | 8.4e-09 | 1.2e-09 | 1.3e-09 |
 | `takum_log<40>` | 136 | 9.6e-09 | 1.1e-09 | n/a |
 | `lns<40,31>` | 138 | 6.0e-09 | 6.0e-09 | n/a |
 | `cfloat<48,11>` | 136 | 8.7e-09 | 3.0e-10 | 2.8e-10 |
 | `posit<48,2>` | 135 | 9.9e-09 | 3.1e-12 | 3.3e-12 |
 | `bposit<48,6,5>` | 135 | 8.8e-09 | 2.2e-11 | 2.2e-11 |
-| `takum<48>` | 136 | 5.9e-09 | 5.3e-12 | n/a |
+| `takum<48>` | 136 | 5.9e-09 | 5.3e-12 | 5.8e-12 |
 | `takum_log<48>` | 136 | 5.3e-09 | 4.6e-12 | n/a |
 | `lns<48,36>` | 136 | 9.4e-09 | 3.9e-10 | n/a |
 | `posit<56,2>` | 134 | 8.0e-09 | 1.0e-14 | 1.1e-14 |
 | `bposit<56,6,5>` | 134 | 9.1e-09 | 7.0e-14 | 1.6e-14 |
-| `takum<56>` | 135 | 5.9e-09 | 2.1e-14 | n/a |
+| `takum<56>` | 135 | 5.9e-09 | 2.1e-14 | 1.3e-14 |
 | `double` | 134 | 8.1e-09 | 2.0e-15 | 6.5e-16 |
 
-"n/a": Universal has no exact accumulator for that type. [Number formats](number-formats.md) compares the families.
+"n/a": no exact accumulator can hold the products of a logarithmic type, which are irrational. [Number formats](number-formats.md) compares the families.
 
 **The well rates are far better than the pressures.** At double's tolerance the injection rate has an error of 3e-11, where the pressures have 1.9e-7. `float`, which never
 reaches 1e-8, still gets the rate right to 1.4e-5 and `posit<32,2>` to 8.5e-6. If the rates are all you want, 32 bits are enough on this problem.

@@ -52,27 +52,27 @@ run and one of 2.5 times double's iterations.
 | `float` | not reached | 3.0e-04 | 3.0e-04 | 2.8e-04 |
 | `posit<32,2>` | not reached | 2.3e-05 | 2.3e-05 | 2.1e-05 |
 | `bposit<32,6,5>` | not reached | 1.4e-04 | 1.4e-04 | 1.4e-04 |
-| `takum<32>` | not reached | 6.2e-05 | 6.2e-05 | n/a |
+| `takum<32>` | not reached | 6.2e-05 | 6.2e-05 | 5.5e-05 |
 | `takum_log<32>` | not reached | 4.0e-05 | 4.0e-05 | n/a |
 | `lns<32,23>` | not reached | 2.0e-04 | 2.0e-04 | n/a |
 | `cfloat<40,8>` | not reached | 1.1e-06 | 1.1e-06 | 1.0e-06 |
 | `posit<40,2>` | not reached | 9.4e-08 | 9.4e-08 | 8.2e-08 |
 | `bposit<40,6,5>` | not reached | 5.7e-07 | 5.7e-07 | 4.8e-07 |
-| `takum<40>` | not reached | 2.4e-07 | 2.4e-07 | n/a |
+| `takum<40>` | not reached | 2.4e-07 | 2.4e-07 | 2.5e-07 |
 | `takum_log<40>` | not reached | 1.9e-07 | 1.9e-07 | n/a |
 | `lns<40,31>` | not reached | 7.6e-07 | 7.6e-07 | n/a |
 | `cfloat<48,11>` | not reached | 3.6e-08 | 3.6e-08 | 3.2e-08 |
 | `posit<48,2>` | 67 | 6.5e-09 | 3.5e-10 | 3.6e-10 |
 | `bposit<48,6,5>` | 67 | 7.0e-09 | 2.5e-09 | 2.1e-09 |
-| `takum<48>` | 67 | 6.6e-09 | 1.0e-09 | n/a |
+| `takum<48>` | 67 | 6.6e-09 | 1.0e-09 | 7.4e-10 |
 | `takum_log<48>` | 67 | 6.6e-09 | 7.1e-10 | n/a |
 | `lns<48,36>` | not reached | 2.4e-08 | 2.4e-08 | n/a |
 | `posit<56,2>` | 67 | 6.5e-09 | 1.7e-12 | 1.5e-12 |
 | `bposit<56,6,5>` | 67 | 6.5e-09 | 9.0e-12 | 8.7e-12 |
-| `takum<56>` | 67 | 6.5e-09 | 4.1e-12 | n/a |
+| `takum<56>` | 67 | 6.5e-09 | 4.1e-12 | 3.7e-12 |
 | `double` | 67 | 6.5e-09 | 5.6e-13 | 5.6e-13 |
 
-"n/a": Universal has no exact accumulator for that type. [Number formats](number-formats.md) compares the families.
+"n/a": no exact accumulator can hold the products of a logarithmic type, which are irrational. [Number formats](number-formats.md) compares the families.
 
 ## Mixed-precision opportunities
 

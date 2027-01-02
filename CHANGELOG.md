@@ -73,6 +73,7 @@ Format follows [Conventional Commits](https://www.conventionalcommits.org/).
   The docs said that a quire stops that drift. It does not, and they are corrected.
 - `benchmark/cell_multigrid.hpp`: a multigrid preconditioner for cell-centered grids with solid cells, whose matrices are exact in 8 bits, and the cost of its V-cycle.
 - `benchmark/smoke_plume.hpp`: a small smoke simulation in double around a projection of your choice.
+- The linear takum has its quire in all studies, and the pages of all ten applications its results. They said that Universal had none.
 - `closed_box` assembles the pressure equation of any connected region of cells; `pressure_projection_3d(m)` is unchanged.
 
 #### Documentation site

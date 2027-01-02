@@ -123,8 +123,10 @@ public:
     void operator()(Vec& v) const {
         for (auto& [lo, ones, part] : ranges_) {
             for (std::size_t i = 0; i < part.size(); ++i) part(i) = v(lo + i);
-            // Divided in double: a short type may not hold the length, which is above 65504 for 48^3 cells.
-            const T mean(static_cast<double>(mtl::dot<Accumulator, T>(ones, part)) / static_cast<double>(part.size()));
+            // Delivered and divided in double: a short type may hold neither the sum nor the
+            // length, which is above 65504 for 48^3 cells. An ordinary sum is formed in T.
+            using delivered = std::conditional_t<std::is_void_v<Accumulator>, T, double>;
+            const T mean(static_cast<double>(mtl::dot<Accumulator, delivered>(ones, part)) / static_cast<double>(part.size()));
             for (std::size_t i = 0; i < part.size(); ++i) v(lo + i) = part(i) - mean;
         }
     }

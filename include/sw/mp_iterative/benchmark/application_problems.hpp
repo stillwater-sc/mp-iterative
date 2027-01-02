@@ -544,6 +544,11 @@ struct projection {
 /// the fluid is not one connected region: each region has a constant of its own.
 /// The right-hand side is zero.
 inline projection closed_box(std::array<std::size_t, 3> cells, const std::function<bool(std::size_t, std::size_t, std::size_t)>& solid = {}) {
+    std::size_t total = 1;
+    for (const std::size_t n : cells) {
+        if (n == 0 || total > std::numeric_limits<std::ptrdiff_t>::max() / n) throw std::invalid_argument("pressure projection: no cells, or too many");
+        total *= n;
+    }
     const detail::grid3 g{cells[0], cells[1], cells[2]};
     projection out{.problem = {"pressure_projection_3d", assembly(0, 0), {}, krylov_method::cg, 0, precond::jacobi}, .cells = cells, .unknown = {}, .cell = {}};
     out.unknown.assign(g.size(), -1);
