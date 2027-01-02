@@ -18,7 +18,8 @@ The preconditioner's role splits once more. On the [heat sink](heat-sink-2d.md#h
 *stored* in 8 bits costs no iterations, if the matrix is first scaled by powers of two and the triangular solves run in `float`; in `posit<24,2>` they cost up to 7% more. *Applied* in 16 bits it
 costs a quarter more, and in 8 bits most of its gain. So the first thing to narrow is the memory, not the arithmetic. The
 [reservoir](reservoir-3d.md#how-few-bits-does-the-preconditioner-need) agrees: 8 bits to store, 24 to apply, and 12 to 16 to *compute* the
-factor, below which its pivots break down. ILU(0) on the [recirculating flow](double-glazing-2d.md) takes factors in 8 and even 6 bits in
+factor, below which its pivots break down. On the [beam](elasticity-3d.md#how-few-bits-does-the-preconditioner-need) 8 bits to store are enough
+without any scaling, and applying takes 32, even for a diagonal. ILU(0) on the [recirculating flow](double-glazing-2d.md) takes factors in 8 and even 6 bits in
 all eight solvers when they are applied in double. The semiconductor is still to do.
 
 ## Data moved
@@ -87,7 +88,9 @@ the ten problems `posit<48,2>` reached a residual 20 to 120 times below `cfloat<
    [all eight nonsymmetric solvers take 8-bit factors](double-glazing-2d.md#every-solver-takes-8-bit-factors-if-it-applies-them-in-double).
 2. **A 20- to 24-bit posit Krylov core** inside a 64-bit residual loop. `posit<24,2>` served nine of
    ten problems at a third of double's width, for 0.99 to 3.6 times the iterations.
-3. **An exact dot-product unit for 81-term rows**, for [elasticity](elasticity-3d.md). Its emulated
+3. **An exact dot-product unit for 81-term rows**, for [elasticity](elasticity-3d.md). By itself it lowers the residual and
+   [not the error](elasticity-3d.md#exact-sums-cure-the-residual-not-the-answer), which the rounded matrix sets. Inside a double refinement it
+   saves 30% of the iterations of `posit<32,2>` with Jacobi. Its emulated
    cost says nothing about its hardware cost: a quire is a wide fixed-point adder.
 4. **A 48-bit posit vector unit** as a drop-in for double at engineering tolerances.
 5. **A 16- to 20-bit matrix-free stencil engine** for the

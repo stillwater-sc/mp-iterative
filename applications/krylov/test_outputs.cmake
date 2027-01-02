@@ -1,6 +1,9 @@
-# cmake -DAPP=<application> -DDIR=<scratch directory> -P test_outputs.cmake
+# cmake -DAPP=<application> -DDIR=<scratch directory> [-DITERATIONS=<enough for 4 cells per side>] -P test_outputs.cmake
 # One file for both outputs is refused, by any name. A refused command keeps an
 # existing file. No iteration is written twice.
+if(NOT ITERATIONS)
+	set(ITERATIONS 40)
+endif()
 file(REMOVE_RECURSE "${DIR}")
 file(MAKE_DIRECTORY "${DIR}")
 
@@ -28,7 +31,7 @@ foreach(option --type --matvec)
 	endif()
 endforeach()
 
-execute_process(COMMAND "${APP}" --grid 4 --max-iterations 40 --trace trace.csv --iterates iterates.csv
+execute_process(COMMAND "${APP}" --grid 4 --max-iterations ${ITERATIONS} --trace trace.csv --iterates iterates.csv
 	WORKING_DIRECTORY "${DIR}" RESULT_VARIABLE result OUTPUT_QUIET)
 file(STRINGS "${DIR}/trace.csv" trace)
 file(STRINGS "${DIR}/iterates.csv" iterates)
@@ -41,7 +44,7 @@ endif()
 
 # On a coarse grid a solve can end long before --max-iterations.
 foreach(grid 1 2)
-	execute_process(COMMAND "${APP}" --grid ${grid} --max-iterations 40 --iterates few.csv
+	execute_process(COMMAND "${APP}" --grid ${grid} --max-iterations ${ITERATIONS} --iterates few.csv
 		WORKING_DIRECTORY "${DIR}" RESULT_VARIABLE result OUTPUT_QUIET)
 	file(STRINGS "${DIR}/few.csv" numbers REGEX "^-?[0-9]+,")
 	list(TRANSFORM numbers REPLACE ",.*" "")

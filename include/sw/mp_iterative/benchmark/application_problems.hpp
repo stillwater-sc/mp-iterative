@@ -18,6 +18,7 @@
 #include <functional>
 #include <limits>
 #include <map>
+#include <optional>
 #include <random>
 #include <stdexcept>
 #include <string>
@@ -393,40 +394,136 @@ inline std::array<std::array<double, 24>, 24> hex_stiffness(double nu) {
     return K;
 }
 
-/// A 3:1:1 beam clamped at x = 0 and pulled down at its tip, with soft (E =
-/// 1e-3) spherical pores. Up to 81 entries per row; SPD; `nu` near 0.5 locks it.
-/// Every element has the stiffness of a unit cube, so the displacement is in
-/// units of the element size: a common factor changes neither the iterations nor
-/// the relative residual, but compare deflections across m only after scaling.
-inline application_problem elasticity_3d(std::size_t m, double nu = 0.3) {
-    const detail::grid3 e{3 * m, m, m};
-    const detail::grid3 g{3 * m, m + 1, m + 1};   // free nodes: the plane x = 0 is clamped
-    const auto K = hex_stiffness(nu);
-    application_problem p{"elasticity_3d", assembly(3 * g.size(), 3 * g.size()),
-                          std::vector<double>(3 * g.size(), 0.0), krylov_method::cg, 0, precond::jacobi};
-    for (std::size_t z = 0; z < e.nz; ++z)
-        for (std::size_t y = 0; y < e.ny; ++y)
-            for (std::size_t x = 0; x < e.nx; ++x) {
-                const double u = std::fmod((x + 0.5) / m, 1.0) - 0.5, v = (y + 0.5) / m - 0.5, w = (z + 0.5) / m - 0.5;
-                const double E = u * u + v * v + w * w < 0.09 ? 1e-3 : 1.0;
-                std::array<std::ptrdiff_t, 8> node{};
-                for (std::size_t a = 0; a < 8; ++a) {
-                    const std::size_t nx = x + (a & 1), ny = y + ((a >> 1) & 1), nz = z + ((a >> 2) & 1);
-                    node[a] = nx == 0 ? -1 : static_cast<std::ptrdiff_t>(g(nx - 1, ny, nz));
-                }
-                for (int r = 0; r < 24; ++r)
-                    for (int s = 0; s < 24; ++s)
-                        if (node[r / 3] >= 0 && node[s / 3] >= 0)
-                            p.A.add(3 * static_cast<std::size_t>(node[r / 3]) + r % 3,
-                                    3 * static_cast<std::size_t>(node[s / 3]) + s % 3, E * K[r][s]);
+/// A box of unit-cube trilinear elements, each with a stiffness of its own, held
+/// at some nodes and loaded at others. Lengths are in elements, forces in Young's
+/// modulus times an element's face.
+struct elastic_body {
+    using vector3 = std::array<double, 3>;
+    std::array<std::size_t, 3> elements{};
+    double nu = 0.3;                                                              ///< Poisson's ratio
+    std::function<double(std::size_t, std::size_t, std::size_t)> stiffness{};     ///< Young's modulus of an element; 1 when empty
+    /// The displacement a node is held at, if it is. Without rigid motions left
+    /// free the matrix is SPD; checking that is the caller's.
+    std::function<std::optional<vector3>(std::size_t, std::size_t, std::size_t)> held{};
+    std::function<vector3(std::size_t, std::size_t, std::size_t)> load{};         ///< the force on a node
+};
+
+struct elastic_system {
+    application_problem problem;
+    std::array<std::size_t, 3> nodes{};
+    std::vector<std::ptrdiff_t> unknown;   ///< of each node, x fastest: where its three are in x, or -1 when held
+};
+
+/// The stiffness matrix over the free nodes, three displacements each, up to 81
+/// entries per row.
+inline elastic_system elasticity(const elastic_body& body) {
+    const auto [ex, ey, ez] = body.elements;
+    constexpr std::size_t most = 100000;   // along a side: products stay far from overflow
+    if (ex == 0 || ey == 0 || ez == 0 || ex > most || ey > most || ez > most) throw std::invalid_argument("elasticity: needs elements, at most 1e5 along a side");
+    if (!(body.nu > -1 && body.nu < 0.5)) throw std::invalid_argument("elasticity: Poisson's ratio must be between -1 and 0.5");
+    if (!body.held) throw std::invalid_argument("elasticity: a body that is not held");
+    const detail::grid3 g{ex + 1, ey + 1, ez + 1};
+    elastic_system out{{"elasticity_3d", assembly(0, 0), {}, krylov_method::cg, 0, precond::jacobi}, {g.nx, g.ny, g.nz}, std::vector<std::ptrdiff_t>(g.size(), -1)};
+    std::vector<elastic_body::vector3> at(g.size());
+    std::size_t n = 0;
+    const auto each = [](const detail::grid3& box, auto f) {
+        for (std::size_t z = 0; z < box.nz; ++z)
+            for (std::size_t y = 0; y < box.ny; ++y)
+                for (std::size_t x = 0; x < box.nx; ++x) f(x, y, z);
+    };
+    each(g, [&](std::size_t x, std::size_t y, std::size_t z) {
+        if (const auto u = body.held(x, y, z)) at[g(x, y, z)] = *u;
+        else {
+            out.unknown[g(x, y, z)] = static_cast<std::ptrdiff_t>(n);
+            n += 3;
+        }
+    });
+    if (n == 0 || n == 3 * g.size()) throw std::invalid_argument("elasticity: some nodes must be held, and some free");
+    auto& p = out.problem;
+    p.A = assembly(n, n);
+    p.b.assign(n, 0.0);
+    const auto K = hex_stiffness(body.nu);
+    each({ex, ey, ez}, [&](std::size_t x, std::size_t y, std::size_t z) {
+        const double E = body.stiffness ? body.stiffness(x, y, z) : 1.0;
+        if (!(E > 0 && std::isfinite(E))) throw std::invalid_argument("elasticity: a stiffness must be positive");
+        std::array<std::size_t, 8> node{};
+        for (std::size_t a = 0; a < 8; ++a) node[a] = g(x + (a & 1), y + ((a >> 1) & 1), z + ((a >> 2) & 1));
+        for (std::size_t r = 0; r < 24; ++r) {
+            const auto row = out.unknown[node[r / 3]];
+            if (row < 0) continue;
+            for (std::size_t s = 0; s < 24; ++s) {
+                const auto column = out.unknown[node[s / 3]];
+                if (column >= 0) p.A.add(static_cast<std::size_t>(row) + r % 3, static_cast<std::size_t>(column) + s % 3, E * K[r][s]);
+                else p.b[static_cast<std::size_t>(row) + r % 3] -= E * K[r][s] * at[node[s / 3]][s % 3];
             }
-    for (std::size_t z = 0; z < g.nz; ++z)
-        for (std::size_t y = 0; y < g.ny; ++y) p.b[3 * g(g.nx - 1, y, z) + 2] = -1e-3 / static_cast<double>(g.ny * g.nz);
-    p.grid = {g.nx, g.ny, g.nz};
-    p.field_offset = 2;
-    p.field_stride = 3;
-    return p;
+        }
+    });
+    if (body.load)
+        each(g, [&](std::size_t x, std::size_t y, std::size_t z) {
+            const auto row = out.unknown[g(x, y, z)];
+            if (row < 0) return;
+            const auto f = body.load(x, y, z);
+            for (std::size_t d = 0; d < 3; ++d) p.b[static_cast<std::size_t>(row) + d] += f[d];
+        });
+    for (std::size_t i = 0; i < n; ++i)
+        if (!(p.A.diagonal(i) > 0) || !std::isfinite(p.A.diagonal(i)) || !std::isfinite(p.b[i])) throw std::invalid_argument("elasticity: the system is out of range");
+    return out;
 }
+
+/// A beam of square section with a soft sphere in every cube of it.
+struct beam_params {
+    std::size_t length = 3;      ///< over the height
+    double nu = 0.3;
+    double softness = 1e-3;      ///< stiffness of the spheres over that of the beam
+    double pore = 0.3;           ///< their radius over the height; 0 for a solid beam
+};
+
+struct cantilever {
+    application_problem problem;
+    static constexpr double force = 1e-3;   ///< in all, downwards, spread over the nodes of the tip
+
+    /// How far the tip goes down on average, in elements.
+    double deflection(const std::vector<double>& x) const {
+        long double work = 0;                // of the load, which is -force at the tip and 0 elsewhere
+        for (std::size_t i = 0; i < problem.n(); ++i) work += static_cast<long double>(problem.b[i]) * x[i];
+        return static_cast<double>(work / force);
+    }
+};
+
+/// The beam clamped at x = 0 and pulled down at its tip, m elements high. SPD;
+/// `nu` near 0.5 locks it. A common factor changes neither the iterations nor the
+/// relative residual, so units are left to whoever reports the deflection.
+inline cantilever cantilever_case(std::size_t m, const beam_params& s = {}) {
+    if (m == 0 || m > 1000 || s.length == 0 || s.length > 1000) throw std::invalid_argument("elasticity: the beam needs 1 to 1000 elements in its height, and a length of 1 to 1000 heights");
+    if (!(s.softness > 0 && std::isfinite(s.softness))) throw std::invalid_argument("elasticity: the spheres need a positive stiffness");
+    if (!(s.pore >= 0 && s.pore <= 0.5)) throw std::invalid_argument("elasticity: a sphere's radius is at most half the height");
+    const std::size_t tip = s.length * m;
+    elastic_body body{.elements = {tip, m, m}, .nu = s.nu};
+    body.stiffness = [&](std::size_t x, std::size_t y, std::size_t z) {
+        const double u = std::fmod((x + 0.5) / m, 1.0) - 0.5, v = (y + 0.5) / m - 0.5, w = (z + 0.5) / m - 0.5;
+        return u * u + v * v + w * w < s.pore * s.pore ? s.softness : 1.0;
+    };
+    body.held = [](std::size_t x, std::size_t, std::size_t) { return x == 0 ? std::optional(elastic_body::vector3{}) : std::nullopt; };
+    body.load = [&](std::size_t x, std::size_t, std::size_t) {
+        return elastic_body::vector3{0, 0, x == tip ? -cantilever::force / static_cast<double>((m + 1) * (m + 1)) : 0.0};
+    };
+    cantilever out{elasticity(body).problem};
+    out.problem.grid = {tip, m + 1, m + 1};   // the free nodes
+    out.problem.field_offset = 2;
+    out.problem.field_stride = 3;
+    return out;
+}
+
+/// The deflection Timoshenko's theory gives the solid beam: bending and shear,
+/// with Cowper's shear coefficient of a square section. In elements, as above.
+inline double timoshenko_deflection(std::size_t m, const beam_params& s) {
+    const double h = static_cast<double>(m), L = h * static_cast<double>(s.length);
+    const double bending = L * L * L / (3 * (h * h * h * h / 12)), G = 1 / (2 * (1 + s.nu)), shape = 10 * (1 + s.nu) / (12 + 11 * s.nu);
+    return cantilever::force * (bending + L / (shape * G * h * h));
+}
+
+inline application_problem elasticity_3d(std::size_t m, const beam_params& s) { return cantilever_case(m, s).problem; }
+inline application_problem elasticity_3d(std::size_t m, double nu = 0.3) { return elasticity_3d(m, beam_params{.nu = nu}); }
 
 // --- 5. 3D pressure projection: a buoyant plume in a closed box ---
 

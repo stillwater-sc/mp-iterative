@@ -106,7 +106,7 @@ int main() {
     check_both(p, krylov_method::bicgstab_ell, 2, 1, 3);
     check_both(p, krylov_method::bicgstab_ell, 4, 1, 2);
     check_both(p, krylov_method::idr_s, 4, 5, 10);          // whole cycles of s + 1
-    for (const auto pc : {precond::jacobi, precond::ic0, precond::ilu0})
+    for (const auto pc : {precond::jacobi, precond::ic0, precond::ilu0, precond::block_jacobi, precond::ssor})
         check_both(p, krylov_method::cg, 0, 3, 5, pc);
     for (const auto m : {krylov_method::gmres_right, krylov_method::fgmres})
         check_both(p, m, 5, 5, 10, precond::ilu0);          // one applies M in each step, the other once more in a cycle

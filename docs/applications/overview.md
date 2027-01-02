@@ -15,7 +15,7 @@ applications are tracked in the epics linked from each page.
 | [2D heat sink](heat-sink-2d.md) | SPD | CG | material contrast |
 | [2D recirculating flow](double-glazing-2d.md) | nonsymmetric | eight solvers compared | nonnormality, near-breakdowns |
 | [3D reservoir](reservoir-3d.md) | SPD, ten decades | CG + IC(0) | a converged residual can hide a region that is 95% wrong |
-| [3D elasticity](elasticity-3d.md) | SPD, 81 per row | CG | cancellation in long sums |
+| [3D elasticity](elasticity-3d.md) | SPD, 81 per row | CG | cancellation in long sums, slender beams |
 | [3D pressure projection](pressure-projection-3d.md) | singular | CG | drift along the null space |
 | [3D Stokes flow](stokes-3d.md) | symmetric indefinite | MINRES | saddle point |
 | [3D Helmholtz](helmholtz-3d.md) | indefinite, nonnormal | IDR(s), BiCGSTAB(ell) | precision changes the iteration count |
@@ -67,7 +67,7 @@ shows a third effect: go on for too long and the answer gets worse again.
 3. **40 bits are not always enough.** `posit<40,2>` fails on elasticity and the quantum orbital,
    and in raw units on the semiconductor. On the heat sink it needs a quire to come close (1.25e-8).
 4. **An exact accumulator helps where rows are long or the system is singular.** It lowers the
-   floor about ten times on elasticity and stops the drift in the pressure projection. On
+   residual floor about ten times on elasticity, though [not the error](elasticity-3d.md#exact-sums-cure-the-residual-not-the-answer), and stops the drift in the pressure projection. On
    Helmholtz it makes no consistent difference.
 5. **Preconditioners can be very short.** Twelve-bit posits cost 11 to 62% more iterations, 16-bit
    posits and floats at most 41%, 16-bit bounded posits and takums up to 47%.

@@ -50,3 +50,7 @@ endif()
 # The reservoir application (epic #56): the rock and the flow through it, IC(0)
 # computed in few bits, scaled solves and the SPE10 reader.
 mpiterative_add_test(test_reservoir_3d)
+
+# The elasticity application (epic #57): the elements and the beam, block-Jacobi
+# and SSOR, and long row sums with and without a quire.
+mpiterative_add_test(test_elasticity_3d)

@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -73,6 +74,39 @@ inline int bits_of(const std::string& name) {
 inline std::shared_ptr<const opaque_precond> make_ic0(ic0_factor L, const std::string& store, const std::string& work) {
     with_ic0_type(store, [&]<typename T>() { round_factor<T>(L); });
     return with_ic0_type(work, [&]<typename T>() -> std::shared_ptr<const opaque_precond> { return std::make_shared<ic0_solver<T>>(L); });
+}
+
+/// A preconditioner built and applied in P around a solve in double. Each vector
+/// is scaled by a power of two to a largest entry in [1, 2) and the result scaled
+/// back, so P needs precision but not range. Throws std::runtime_error when an
+/// entry is too large for P, or a diagonal one rounds to zero.
+template <typename P>
+class rounded_precond final : public opaque_precond {
+public:
+    rounded_precond(const application_problem& p, precond kind) : in_(p.n()), out_(p.n()) {
+        for (std::size_t i = 0; i < p.n(); ++i)
+            for (const auto& [j, v] : p.A.row(i)) detail::factor_entry<P>(v, i == j);
+        const auto A = p.A.matrix<P>();
+        M_ = std::make_unique<application_precond<P>>(p, kind, &A);
+    }
+    void solve(const std::vector<double>& r, std::vector<double>& z) const override {
+        int e = std::numeric_limits<int>::min();
+        for (const double v : r)
+            if (v != 0 && std::isfinite(v)) e = std::max(e, std::ilogb(v));
+        if (e == std::numeric_limits<int>::min()) e = 0;
+        for (std::size_t i = 0; i < r.size(); ++i) in_(i) = P(std::ldexp(r[i], -e));
+        M_->solve(out_, in_);
+        for (std::size_t i = 0; i < z.size(); ++i) z[i] = std::ldexp(static_cast<double>(out_(i)), e);
+    }
+
+private:
+    std::unique_ptr<const application_precond<P>> M_;
+    mutable mtl::vec::dense_vector<P> in_, out_;
+};
+
+/// The same, for the type called `name`.
+inline std::shared_ptr<const opaque_precond> make_rounded(const application_problem& p, precond kind, const std::string& name) {
+    return with_ic0_type(name, [&]<typename P>() -> std::shared_ptr<const opaque_precond> { return std::make_shared<rounded_precond<P>>(p, kind); });
 }
 
 /// The value of the option `key`: nothing when not given.

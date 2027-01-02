@@ -55,6 +55,15 @@ Format follows [Conventional Commits](https://www.conventionalcommits.org/).
 - Its iterates as a video, with the shale closed, in double and in `posit<32,2>` side by side: a block cut open at the injector, with the error and
   the residual. `scripts/animate_iterates.py` draws 3D applications too.
 
+#### 3D elasticity application (epic #57)
+- `applications/krylov/elasticity_3d`: a porous beam with its length, pores and Poisson's ratio, the preconditioner, the number type,
+  accumulators and the types that store and apply the preconditioner on the command line, a trace, and eleven studies. It reports how far the tip goes down.
+- It shows that a quire lowers the residual up to 11 times and the error of `posit<32,2>` not at all: the rounded matrix sets that. Drawn by
+  `scripts/plot_elasticity.py`.
+- `elasticity` assembles any box of elements, held and loaded at its nodes; `elasticity_3d(m)` is unchanged.
+- Block-Jacobi (3 x 3) and SSOR for all applications, with their cost in the model. `make_rounded` builds and applies any preconditioner in few bits.
+- `refine_with`: double refinement around an inner solver of your choice.
+
 #### Documentation site
 - Type names in tables stay on one line.
 
