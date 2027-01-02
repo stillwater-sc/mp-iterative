@@ -54,3 +54,7 @@ mpiterative_add_test(test_reservoir_3d)
 # The elasticity application (epic #57): the elements and the beam, block-Jacobi
 # and SSOR, and long row sums with and without a quire.
 mpiterative_add_test(test_elasticity_3d)
+
+# The pressure projection (epic #58): the closed box, the free constant, multigrid
+# in few bits, and the time steps.
+mpiterative_add_test(test_pressure_projection_3d)

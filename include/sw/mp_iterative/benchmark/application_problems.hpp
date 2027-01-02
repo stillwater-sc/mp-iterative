@@ -527,30 +527,94 @@ inline application_problem elasticity_3d(std::size_t m, double nu = 0.3) { retur
 
 // --- 5. 3D pressure projection: a buoyant plume in a closed box ---
 
+struct projection_params {
+    double obstacle = 0;     ///< radius of a solid sphere above the plume, over the side of the box
+    double leak = 0;         ///< net inflow, which a closed box cannot have: the mean of b over its root mean square without it
+};
+
+/// The pressure of a closed box of cells, one unknown to a fluid cell.
+struct projection {
+    application_problem problem;                      ///< A p = -div u, with unit cells
+    std::array<std::size_t, 3> cells{};
+    std::vector<std::ptrdiff_t> unknown;              ///< of each cell, x fastest; -1 in the solid
+    std::vector<std::array<std::size_t, 3>> cell;     ///< of each unknown
+};
+
+/// The box without the cells `solid` names. Throws std::invalid_argument when
+/// the fluid is not one connected region: each region has a constant of its own.
+/// The right-hand side is zero.
+inline projection closed_box(std::array<std::size_t, 3> cells, const std::function<bool(std::size_t, std::size_t, std::size_t)>& solid = {}) {
+    const detail::grid3 g{cells[0], cells[1], cells[2]};
+    projection out{.problem = {"pressure_projection_3d", assembly(0, 0), {}, krylov_method::cg, 0, precond::jacobi}, .cells = cells, .unknown = {}, .cell = {}};
+    out.unknown.assign(g.size(), -1);
+    for (std::size_t k = 0; k < g.nz; ++k)
+        for (std::size_t j = 0; j < g.ny; ++j)
+            for (std::size_t i = 0; i < g.nx; ++i)
+                if (!solid || !solid(i, j, k)) {
+                    out.unknown[g(i, j, k)] = static_cast<std::ptrdiff_t>(out.cell.size());
+                    out.cell.push_back({i, j, k});
+                }
+    const std::size_t n = out.cell.size();
+    auto& p = out.problem;
+    p.A = assembly(n, n);
+    p.b.assign(n, 0.0);
+    detail::for_each_face(g, [&](auto a, auto b, int) {
+        const auto from = out.unknown[g(a[0], a[1], a[2])], to = out.unknown[g(b[0], b[1], b[2])];
+        if (from < 0 || to < 0) return;
+        const auto r = static_cast<std::size_t>(from), s = static_cast<std::size_t>(to);
+        p.A.add(r, r, 1); p.A.add(s, s, 1); p.A.add(r, s, -1); p.A.add(s, r, -1);
+    });
+    std::vector<bool> reached(n, false);
+    std::vector<std::size_t> next{0};
+    std::size_t count = 0;
+    if (n > 0) reached[0] = true;
+    while (n > 0 && !next.empty()) {
+        const std::size_t i = next.back();
+        next.pop_back();
+        ++count;
+        for (const auto& [j, v] : p.A.row(i))
+            if (!reached[j]) { reached[j] = true; next.push_back(j); }
+    }
+    if (n < 2 || count != n) throw std::invalid_argument("pressure projection: the fluid must be one region of at least two cells");
+    p.nullspace = {{0, n}};
+    if (n == g.size()) p.grid = cells;
+    return out;
+}
+
 /// The pressure equation of an incompressible flow step, all walls solid: SPD
 /// but singular, the constant pressure is free. b is a velocity divergence.
-inline application_problem pressure_projection_3d(std::size_t m) {
-    const detail::grid3 g{m, m, m};
-    application_problem p{"pressure_projection_3d", assembly(g.size(), g.size()),
-                          std::vector<double>(g.size(), 0.0), krylov_method::cg, 0, precond::jacobi};
+inline projection projection_case(std::size_t m, const projection_params& s = {}) {
+    if (m < 2 || m > 1000) throw std::invalid_argument("pressure projection: 2 to 1000 cells per side");
+    if (!(s.obstacle >= 0 && s.obstacle <= 0.3)) throw std::invalid_argument("pressure projection: the sphere's radius is at most 0.3 of the side");
+    if (!(s.leak >= 0 && std::isfinite(s.leak))) throw std::invalid_argument("pressure projection: the leak must not be negative");
+    const double h = 1.0 / m;
+    auto out = closed_box({m, m, m}, [&](std::size_t i, std::size_t j, std::size_t k) {
+        const double x = (i + 0.5) * h - 0.5, y = (j + 0.5) * h - 0.5, z = (k + 0.5) * h - 0.65;
+        return x * x + y * y + z * z < s.obstacle * s.obstacle;
+    });
     const auto up = [&](double x, double y, double z) {   // the unprojected rising plume
         const double r2 = (x - 0.5) * (x - 0.5) + (y - 0.45) * (y - 0.45);
         return std::exp(-40 * r2) * std::exp(-20 * (z - 0.35) * (z - 0.35));
     };
-    const double h = 1.0 / m;
+    auto& p = out.problem;
+    const detail::grid3 g{m, m, m};
     detail::for_each_face(g, [&](auto a, auto b, int d) {
-        const std::size_t r = g(a[0], a[1], a[2]), s = g(b[0], b[1], b[2]);
-        p.A.add(r, r, 1); p.A.add(s, s, 1); p.A.add(r, s, -1); p.A.add(s, r, -1);
-        if (d == 2) {
-            const double w = up((a[0] + 0.5) * h, (a[1] + 0.5) * h, (a[2] + 1.0) * h);
-            p.b[r] -= w;
-            p.b[s] += w;
-        }
+        const auto r = out.unknown[g(a[0], a[1], a[2])], t = out.unknown[g(b[0], b[1], b[2])];
+        if (d != 2 || r < 0 || t < 0) return;
+        const double w = up((a[0] + 0.5) * h, (a[1] + 0.5) * h, (a[2] + 1.0) * h);
+        p.b[static_cast<std::size_t>(r)] -= w;
+        p.b[static_cast<std::size_t>(t)] += w;
     });
-    p.nullspace = {{0, g.size()}};
-    p.grid = {m, m, m};
-    return p;
+    if (s.leak > 0) {
+        long double squares = 0;
+        for (const double v : p.b) squares += static_cast<long double>(v) * v;
+        const double mean = s.leak * static_cast<double>(std::sqrt(squares / static_cast<long double>(p.n())));
+        for (double& v : p.b) v += mean;
+    }
+    return out;
 }
+
+inline application_problem pressure_projection_3d(std::size_t m) { return projection_case(m).problem; }
 
 // --- 6. 3D Stokes: a lid-driven cavity of viscous fluid ---
 

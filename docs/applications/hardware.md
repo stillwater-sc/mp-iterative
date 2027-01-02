@@ -10,7 +10,7 @@ A preconditioned Krylov method uses numbers in four roles, and they need not sha
 | role | share of the work | what it needs | lowest that worked |
 |---|---|---|---|
 | preconditioner | up to half the products | a rough answer | `posit<12,2>` (3 of 3 problems); stored apart, `posit<8,1>` (the heat sink) |
-| inner solve in a refinement loop | nearly everything | contraction by 100 per outer step | `posit<20,2>` (5 of 10), `posit<24,2>` (9 of 10) |
+| inner solve in a refinement loop | nearly everything | contraction by 100 per outer step | `posit<20,2>` (5 of 10), `posit<24,2>` (9 of 10); `posit<16,2>` with multigrid or looser inner solves (the pressure projection) |
 | matrix and vectors of the outer solver | the rest | the tolerance the user wants | `posit<48,2>` (10 of 10 at 1e-8) |
 | accumulation of dots and rows | none of its own | no error growth with length | exact, where rows are long |
 
@@ -20,7 +20,8 @@ costs a quarter more, and in 8 bits most of its gain. So the first thing to narr
 [reservoir](reservoir-3d.md#how-few-bits-does-the-preconditioner-need) agrees: 8 bits to store, 24 to apply, and 12 to 16 to *compute* the
 factor, below which its pivots break down. On the [beam](elasticity-3d.md#how-few-bits-does-the-preconditioner-need) 8 bits to store are enough
 without any scaling, and applying takes 32, even for a diagonal. ILU(0) on the [recirculating flow](double-glazing-2d.md) takes factors in 8 and even 6 bits in
-all eight solvers when they are applied in double. The semiconductor is still to do.
+all eight solvers when they are applied in double. Multigrid on the
+[pressure projection](pressure-projection-3d.md#how-few-bits-does-the-preconditioner-need) takes 12 bits, and not 8, though its matrices are exact in 8. The semiconductor is still to do.
 
 ## Data moved
 
@@ -93,8 +94,9 @@ the ten problems `posit<48,2>` reached a residual 20 to 120 times below `cfloat<
    saves 30% of the iterations of `posit<32,2>` with Jacobi. Its emulated
    cost says nothing about its hardware cost: a quire is a wide fixed-point adder.
 4. **A 48-bit posit vector unit** as a drop-in for double at engineering tolerances.
-5. **A 16- to 20-bit matrix-free stencil engine** for the
-   [pressure projection](pressure-projection-3d.md), the smallest of all and the one run most often.
+5. **A 16-bit matrix-free stencil engine** for the
+   [pressure projection](pressure-projection-3d.md#on-finer-grids-ask-less-of-each-solve), the smallest of all and the one run most often. CG and multigrid run on it wholly, and only the divergence
+   is computed in double. In `posit<16,2>` that takes up to half as many iterations again as double, at up to 110,592 unknowns. `cfloat<16,5>` needs an exact accumulator from 32,768 on.
 
 ## Still to be measured
 

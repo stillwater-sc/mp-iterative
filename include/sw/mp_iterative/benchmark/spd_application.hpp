@@ -63,6 +63,22 @@ auto with_ic0_type(const std::string& name, F f) {
     return with_type(name, f);
 }
 
+/// The types too short for a whole solve, but not for one inside a refinement or
+/// to a loose tolerance. with_type does not know them.
+inline const std::vector<std::string> low_solve_types{"cfloat<16,5>", "posit<16,2>", "posit<20,2>", "cfloat<24,8>", "posit<24,2>"};
+
+/// Calls f.template operator()<T>() for one of them.
+template <typename F>
+auto with_low_type(const std::string& name, F f) {
+    using namespace sw::universal;
+    if (name == "cfloat<16,5>") return f.template operator()<cfloat<16, 5, std::uint16_t, true>>();
+    if (name == "posit<16,2>") return f.template operator()<posit<16, 2>>();
+    if (name == "posit<20,2>") return f.template operator()<posit<20, 2>>();
+    if (name == "cfloat<24,8>") return f.template operator()<cfloat<24, 8, std::uint32_t, true>>();
+    if (name == "posit<24,2>") return f.template operator()<posit<24, 2>>();
+    throw std::invalid_argument("unknown type: " + name);
+}
+
 /// Bits of the type called `name`: the first number in the angle brackets.
 inline int bits_of(const std::string& name) {
     if (name == "double") return 64;

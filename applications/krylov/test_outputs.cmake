@@ -1,4 +1,4 @@
-# cmake -DAPP=<application> -DDIR=<scratch directory> [-DITERATIONS=<enough for 4 cells per side>] -P test_outputs.cmake
+# cmake -DAPP=<application> -DDIR=<scratch directory> [-DITERATIONS=<enough for 4 cells per side>] [-DCOARSEST=<fewest cells per side, 1 or 2>] -P test_outputs.cmake
 # One file for both outputs is refused, by any name. A refused command keeps an
 # existing file. No iteration is written twice.
 if(NOT ITERATIONS)
@@ -43,7 +43,10 @@ if(NOT result EQUAL 0 OR NOT t EQUAL i OR t LESS 3)
 endif()
 
 # On a coarse grid a solve can end long before --max-iterations.
-foreach(grid 1 2)
+if(NOT COARSEST)
+	set(COARSEST 1)
+endif()
+foreach(grid RANGE ${COARSEST} 2)
 	execute_process(COMMAND "${APP}" --grid ${grid} --max-iterations ${ITERATIONS} --iterates few.csv
 		WORKING_DIRECTORY "${DIR}" RESULT_VARIABLE result OUTPUT_QUIET)
 	file(STRINGS "${DIR}/few.csv" numbers REGEX "^-?[0-9]+,")
