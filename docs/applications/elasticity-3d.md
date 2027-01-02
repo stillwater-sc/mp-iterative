@@ -3,7 +3,7 @@
 ![How the solution takes shape](../img/applications/elasticity_3d.png)
 
 **Solvers:** CG with Jacobi, block-Jacobi, SSOR and IC(0). **Status:** a full application, `elasticity_3d`, with studies and tests, tracked in
-[#57](https://github.com/stillwater-sc/mp-iterative/issues/57). An animation is still to come.
+[#57](https://github.com/stillwater-sc/mp-iterative/issues/57).
 
 ## What
 
@@ -39,6 +39,20 @@ CGS and TFQMR never converge on this system, though the matrix is SPD: a useful 
 ## How the solution evolves
 
 The load is applied at the tip and the clamp is at the root. CG has to carry the information along the whole beam before it can bend: at iteration 7 almost nothing has moved, at 22 the tip starts, at 55 the shape is right to 0.2%. The residual meanwhile is still 0.9. For this problem the residual norm is a poor stopping test.
+
+On a beam 20 times as long as it is high all of this takes longer, and `float` gets it wrong. The beam's color is its error, and the lines are where it should end:
+
+<video controls muted playsinline preload="none" width="1280" height="720" style="width: 100%; height: auto" poster="../img/applications/elasticity_3d_iterates.png" src="../img/applications/elasticity_3d_iterates.mp4" aria-label="CG on a slender beam in double and in float, one above the other: the beam bends under its load, beside the residual and the error against iteration. Double reaches the true shape at iteration 400, float passes it at 498 and ends 18 percent too low"></video>
+
+[Every iterate in `double` and in `float`](../img/applications/elasticity_3d_iterates.mp4) (31 seconds, no sound). Iterations 320 to 560 have a frame each, the rest every fourth one.
+
+- **Nothing seems to happen for 380 iterations.** The tip has gone 13% of the way, and the residual is *above* where it began.
+- **Then `double` is done within 20.** Between iterations 385 and 400 the tip goes from 33% to 99.8% of its way. Just before, at 387, the residual is at its
+  highest, 171. At 402 the error is below 0.1% and the residual still 8.
+- **`float` needs 100 iterations more, and does not stop where it should.** At iteration 498 it is within 1% of the truth, by chance. Then it sinks on, to 18% too deep.
+- **CG is not to blame for that.** Solve the system exactly after rounding its matrix to `float`, and that beam is 18% off too. `float` has found the right answer for a beam that is softer
+  than ours. Better sums would not help, and nor does [refinement](#all-of-cg-in-few-bits-inside-double-refinement): `float` never solves for the first correction to 1e-2. More digits in the
+  matrix do. `posit<32,2>` has them in the same 32 bits, and [ends 1.2% off](#slender-beams-eat-digits).
 
 ## Convergence
 
@@ -166,7 +180,7 @@ The same section, made longer. Error in the displacements with Jacobi, to 1e-8 o
 Bold: the true residual got to 1e-8.
 
 - **This is the real test of a number type here.** From a length of 3 to one of 20 every type loses about three digits.
-- **`float` fails**: 18% at length 20 is useless. `posit<32,2>` has 1.2% there, 15 times better in the same 32 bits.
+- **`float` fails**: 18% at length 20 is useless, and [it is all the rounded matrix](#how-the-solution-evolves). `posit<32,2>` has 1.2% there, 15 times better in the same 32 bits.
 - **48 bits stop reaching 1e-8 at length 10**, and even double's floor climbs to 3e-9 at length 20. With a quire `posit<48,2>` gets to 1e-8 at length 10, not at 20.
 
 ## Locking
@@ -279,6 +293,7 @@ $app --study length --type float                        # also poisson, softness
 $app --study precond                                    # also solvers, refine, accumulators, theory, patch, cost
 $app --help
 scripts/plot_elasticity.py build/ docs/img/applications/   # the graphs of the sums and the preconditioners
+scripts/animate_iterates.py build/ docs/img/applications/ elasticity_3d   # the video
 ```
 
 The tables of 22 types come from the prototype's probes:

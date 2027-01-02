@@ -63,6 +63,7 @@ Format follows [Conventional Commits](https://www.conventionalcommits.org/).
 - `elasticity` assembles any box of elements, held and loaded at its nodes; `elasticity_3d(m)` is unchanged.
 - Block-Jacobi (3 x 3) and SSOR for all applications, with their cost in the model. `make_rounded` builds and applies any preconditioner in few bits.
 - `refine_with`: double refinement around an inner solver of your choice.
+- Every iterate of CG on a slender beam as a video, in `double` and in `float`, which ends 18% too low (`scripts/animate_iterates.py`).
 
 #### Documentation site
 - Type names in tables stay on one line.
