@@ -409,7 +409,8 @@ int main(int argc, char* argv[]) try {
     std::printf("cg with %s%s in %s, A x %s, dots %s, constant %s: %s after %d iterations, %.3f s\n", cl.text("--precond").c_str(),
                 rounded.empty() ? "" : (" in " + rounded).c_str(), type.c_str(), matvec.c_str(), dot.c_str(), o.mean_free ? "removed" : "kept",
                 r.error_code == 0 ? "converged" : "did not converge", r.iterations, r.seconds);
-    std::printf("divergence left %.2e of what there was, error against the reference %.2e, constant part %.1e\n", r.residual, forward_error(p, r.x, reference),
+    std::printf("divergence left %.2e of what there was%s, error against the reference %.2e, constant part %.1e\n", r.residual,
+                s.leak > 0 && o.mean_free ? ", the leak aside" : "", forward_error(p, r.x, reference),
                 constant_part(p, r.x));
     return r.error_code == 0 ? 0 : 3;
 } catch (const std::invalid_argument& e) {
