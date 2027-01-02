@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Animate a solver on an application, iteration by iteration, in two arithmetics.
 
-    scripts/animate_iterates.py build/ docs/img/applications/ [heat_sink_2d] [double_glazing_2d] [reservoir_3d]
+    scripts/animate_iterates.py build/ docs/img/applications/ [heat_sink_2d] [double_glazing_2d] [reservoir_3d] [elasticity_3d]
 
 Writes <application>_iterates.mp4 and one of its frames as the still, <application>_iterates.png.
 Each frame shows the solution, where it is still wrong, and the error so far.
-About two minutes for all on 20 hardware threads. Needs the applications built,
+About four minutes for all on 20 hardware threads. Needs the applications built,
 numpy, matplotlib and ffmpeg with libx264.
 """
 import csv
@@ -50,9 +50,12 @@ class Film:
     legend: str = "lower left"
     tolerance: float = 0                    # in 3D: marked on the residual
     shale: int = 0                          # in 3D: the layer to point out
+    beam: int = 0                           # the elements in its height; the field is then a displacement
+    highest: float = 3                      # of the residual's curve
+    waits: int = 0                          # so many iterations at the start have a frame every `step` too
 
     def shown(self):
-        return [*range(self.each), *range(self.each, self.last + 1, self.step)]
+        return [*range(0, self.waits, self.step), *range(self.waits, self.each), *range(self.each, self.last + 1, self.step)]
 
 
 FILMS = {
@@ -66,6 +69,9 @@ FILMS = {
                          {t: ["--shale", "closed", "--wells", "upper", "--type", t, "--rtol", "1e-14", "--max-iterations", "261"]
                           for t in ("double", "posit<32,2>")},
                          last=260, each=160, step=2, poster=94, azimuth=-120, lowest=1e-14, tolerance=1e-8, shale=8),
+    "elasticity_3d": Film("CG on a beam 20 times as long as it is high",
+                          {t: ["--length", "20", "--type", t, "--rtol", "1e-14", "--max-iterations", "661"] for t in ("double", "float")},
+                          last=660, each=560, step=4, poster=480, azimuth=-62, lowest=1e-11, tolerance=1e-8, beam=6, highest=1e3, waits=320),
 }
 
 
@@ -73,13 +79,13 @@ def iterates(app, film, name):
     """Iterates 0 to film.last, relative to the largest value of the reference, the reference, and in 3D the residuals."""
     with tempfile.TemporaryDirectory() as d:
         path, trace = Path(d) / "iterates.csv", Path(d) / "trace.csv"
-        done = subprocess.run([app, *film.runs[name], "--iterates", path, *(["--trace", trace] if film.shale else [])],
+        done = subprocess.run([app, *film.runs[name], "--iterates", path, *(["--trace", trace] if film.tolerance else [])],
                               capture_output=True, text=True, env={**os.environ, "MTL5_NUM_THREADS": "1"})
         if done.returncode not in (0, 3):   # 3: stopped above the tolerance
             sys.exit(done.stderr)
         rows = np.loadtxt(path, delimiter=",")
         residual = None
-        if film.shale:
+        if film.tolerance:
             with open(trace) as f:
                 residual = [float(row["true_residual"]) for row in csv.DictReader(f)][:film.last + 1]
             residual += residual[-1:] * (film.last + 1 - len(residual))
@@ -88,17 +94,21 @@ def iterates(app, film, name):
     fields = rows[1:film.last + 2, 1:]
     if len(fields) <= film.last:            # converged before: it stays there
         fields = np.concatenate([fields, np.repeat(fields[-1:], film.last + 1 - len(fields), 0)])
+    if film.beam:
+        shape = (film.beam + 1, film.beam + 1, -1, 3)
+        peak = np.abs(rows[0, 1:]).max()
+        return fields.reshape(-1, *shape[:2], fields.shape[1] // (3 * shape[0] * shape[1]), 3) / peak, rows[0, 1:].reshape(shape) / peak, residual
     d = 3 if film.shale else 2
     shape = (round(fields.shape[1] ** (1 / d)),) * d
     peak = rows[0, 1:].max()
     return fields.reshape(-1, *shape) / peak, rows[0, 1:].reshape(shape) / peak, residual
 
 
-def curves(ax, film, k, lines):
+def curves(ax, film, k, lines, highest=3):
     for (name, y), color in zip(lines.items(), (BLUE, ORANGE)):
         ax.plot(np.arange(k + 1), y[:k + 1], color=color, linewidth=2, linestyle="-" if color == BLUE else (0, (4, 2)), label=name)
         ax.plot(k, y[k], "o", color=color, markersize=8, markeredgecolor="white")
-    ax.set(yscale="log", xlim=(0, film.last + 8), ylim=(film.lowest, 3))
+    ax.set(yscale="log", xlim=(0, film.last + 8), ylim=(film.lowest, highest))
     ax.grid(True, which="major", color=GRID, linewidth=0.8)
     ax.minorticks_off()
     ax.tick_params(colors=MUTED, length=0, labelsize=9)
@@ -111,7 +121,7 @@ def errors(film, runs, reference):
     return {name: np.linalg.norm((x - reference).reshape(film.last + 1, -1), axis=1) / np.linalg.norm(reference) for name, x in runs.items()}
 
 
-def draw(folder, film, runs, reference, residuals, job):
+def draw(folder, film, runs, reference, wrong, residuals, job):
     number, k = job
     m = reference.shape[0]
     fig = plt.figure(figsize=(12.8, 7.2), facecolor="white")
@@ -145,7 +155,7 @@ def draw(folder, film, runs, reference, residuals, job):
 
     ax = fig.add_axes([0.70, 0.12, 0.275, 0.72])
     fig.text(0.665, 0.885, "error of the whole field, against iteration", fontsize=12, color=MUTED)
-    curves(ax, film, k, errors(film, runs, reference))
+    curves(ax, film, k, wrong)
     if film.cycle:
         ax.set_xticks(range(0, film.last + 1, film.cycle), minor=True)
         ax.grid(True, axis="x", which="minor", color=GRID, linewidth=0.8)
@@ -153,6 +163,26 @@ def draw(folder, film, runs, reference, residuals, job):
     ax.legend(frameon=False, fontsize=11, labelcolor=INK, loc=film.legend)
     fig.savefig(folder / f"{number:04}.png", dpi=100)
     plt.close(fig)
+
+
+def residual_and_error(fig, film, k, wrong, residuals):
+    fig.text(0.68, 0.885, "residual, against iteration", fontsize=12, color=MUTED)
+    ax = fig.add_axes([0.71, 0.52, 0.265, 0.345])
+    curves(ax, film, k, residuals, film.highest)
+    ax.axhline(film.tolerance, color=MUTED, linewidth=1)
+    first, line = next(iter(residuals.items()))
+    stop = next(i for i, r in enumerate(line) if r < film.tolerance)
+    if k >= stop:
+        ax.axvline(stop, color=MUTED, linewidth=1)
+        late = stop > 0.7 * film.last
+        ax.text(stop + (-5 if late else 5), 1e-10 if late else 0.3, f"{first} passes $10^{{{np.log10(film.tolerance):.0f}}}$\nat iteration {stop}", fontsize=10, color=INK,
+                va="center", ha="right" if late else "left")
+    fig.text(0.68, 0.455, "error of the whole field", fontsize=12, color=MUTED)
+    ax = fig.add_axes([0.71, 0.075, 0.265, 0.36])
+    curves(ax, film, k, wrong)
+    if k >= stop:
+        ax.axvline(stop, color=MUTED, linewidth=1)
+    ax.legend(frameon=False, fontsize=9, labelcolor=INK, loc=film.legend, handlelength=1.4, borderaxespad=0.2)
 
 
 def cut_open(m):
@@ -192,7 +222,7 @@ def block(fig, place, film, colors, corners):
     return ax
 
 
-def draw_block(folder, film, runs, reference, residuals, job):
+def draw_block(folder, film, runs, reference, wrong, residuals, job):
     number, k = job
     cells, corners = cut_open(reference.shape[0])
     fig = plt.figure(figsize=(12.8, 7.2), facecolor="white")
@@ -214,21 +244,66 @@ def draw_block(folder, film, runs, reference, residuals, job):
     bar = fig.axes[-2]
     bar.set_xticks([0, 0.1, 0.25, 0.5, 1], ["0", "0.1", "0.25", "0.5", "1"])
 
-    fig.text(0.68, 0.885, "residual, against iteration", fontsize=12, color=MUTED)
-    ax = fig.add_axes([0.71, 0.52, 0.265, 0.345])
-    curves(ax, film, k, residuals)
-    ax.axhline(film.tolerance, color=MUTED, linewidth=1)
-    first, line = next(iter(residuals.items()))
-    stop = next(i for i, r in enumerate(line) if r < film.tolerance)
-    if k >= stop:
-        ax.axvline(stop, color=MUTED, linewidth=1)
-        ax.text(stop + 5, 0.3, f"{first} passes $10^{{{np.log10(film.tolerance):.0f}}}$\nat iteration {stop}", fontsize=10, color=INK, va="center")
-    fig.text(0.68, 0.455, "error of the whole field", fontsize=12, color=MUTED)
-    ax = fig.add_axes([0.71, 0.075, 0.265, 0.36])
-    curves(ax, film, k, errors(film, runs, reference))
-    if k >= stop:
-        ax.axvline(stop, color=MUTED, linewidth=1)
-    ax.legend(frameon=False, fontsize=9, labelcolor=INK, loc=film.legend, handlelength=1.4, borderaxespad=0.2)
+    residual_and_error(fig, film, k, wrong, residuals)
+    fig.savefig(folder / f"{number:04}.png", dpi=100)
+    plt.close(fig)
+
+
+def skin(field):
+    """The four long sides and the tip of the beam, as quads: for each corner the node (z, y, x), counting the clamp as x = 0."""
+    m, tip = field.shape[0] - 1, field.shape[2]
+    along, quads = range(0, tip, 2), []
+    for a in range(m):
+        for x in along:
+            quads += [[(z, a, x), (z, a + 1, x), (z, a + 1, x + 2), (z, a, x + 2)] for z in (0, m)]
+            quads += [[(a, y, x), (a + 1, y, x), (a + 1, y, x + 2), (a, y, x + 2)] for y in (0, m)]
+        quads += [[(a, y, tip), (a + 1, y, tip), (a + 1, y + 1, tip), (a, y + 1, tip)] for y in range(m)]
+    return np.array(quads)
+
+
+def bent(field, nodes):
+    """Where the nodes go: the displacement drawn so large that the tip of the true beam goes down by a quarter of its length."""
+    moved = np.concatenate([np.zeros((*field.shape[:2], 1, 3)), field], axis=2)
+    return nodes[..., ::-1] + np.clip(moved[tuple(np.moveaxis(nodes, -1, 0))], -1.6, 1.6) * field.shape[2] / 4
+
+
+def draw_beam(folder, film, runs, reference, wrong, residuals, job):
+    number, k = job
+    m, _, tip, _ = reference.shape
+    m -= 1
+    nodes, norm = skin(reference), LogNorm(LOW, 1, clip=True)
+    path = [(z, y, tip) for z, y in ((0, 0), (0, m), (m, m), (m, 0), (0, 0))]
+    edges = [np.array([(z, y, x) for x in range(0, tip + 1, 2)]) for z in (0, m) for y in (0, m)] + [np.array(path)]
+    fig = plt.figure(figsize=(12.8, 7.2), facecolor="white")
+    fig.text(0.025, 0.945, film.title, fontsize=17, color=INK, weight="bold")
+    fig.text(0.975, 0.945, f"iteration {k}", fontsize=17, color=INK, weight="bold", ha="right")
+    fig.text(0.40, 0.885, "the beam, its bending magnified; the lines are the true one", fontsize=12, color=MUTED, ha="center")
+    fig.text(0.1, 0.0415, "error, deflection of the tip = 1", fontsize=10, color=MUTED, ha="left")
+    for row, name in enumerate(runs):
+        bottom = 0.475 - 0.395 * row
+        fig.text(0.025, bottom + 0.2, name, fontsize=14, color=INK, weight="bold", rotation=90, va="center")
+        # Square, as 3D axes are drawn in a square, and the beam in the middle of it.
+        ax = fig.add_axes([0.045, bottom + 0.185 - 0.6 * 1280 / 720 / 2, 0.60, 0.6 * 1280 / 720], projection="3d")
+        ax.patch.set_visible(False)
+        ax.computed_zorder = False
+        moved = np.linalg.norm(runs[name][k] - reference, axis=-1)
+        moved = np.concatenate([np.zeros((m + 1, m + 1, 1)), moved], axis=2)
+        colors = ERROR(norm(np.maximum(moved[tuple(np.moveaxis(nodes, -1, 0))].mean(axis=1), LOW)))
+        ax.add_collection3d(Poly3DCollection(bent(runs[name][k], nodes), facecolors=colors, edgecolors="#9a9a9a", linewidths=0.25, zorder=1))
+        for edge in edges:
+            ax.plot(*bent(reference, edge).T, color=INK, linewidth=0.8, zorder=2)
+        wall = [(0, y, z) for y, z in ((-3, -5), (m + 3, -5), (m + 3, m + 5), (-3, m + 5))]
+        ax.add_collection3d(Poly3DCollection([wall], facecolors="#e7e7e7", edgecolors="#c2c2c2", linewidths=0.7, zorder=0))
+        low, high = -0.3 * tip, m + 5
+        ax.set(xlim=(0, tip), ylim=(-3, m + 3), zlim=(low, high))
+        ax.set_box_aspect((tip, m + 6, high - low), zoom=0.95)
+        ax.view_init(12, film.azimuth)
+        ax.set_axis_off()
+    bar = fig.colorbar(ScalarMappable(norm, ERROR), cax=fig.add_axes([0.32, 0.045, 0.2, 0.013]), orientation="horizontal", ticks=[1e-10, 1e-5, 1])
+    bar.ax.minorticks_off()
+    bar.ax.tick_params(labelsize=9, colors=MUTED, length=0)
+    bar.outline.set_visible(False)
+    residual_and_error(fig, film, k, wrong, residuals)
     fig.savefig(folder / f"{number:04}.png", dpi=100)
     plt.close(fig)
 
@@ -238,9 +313,11 @@ def animate(name, film, build, target, pool):
     found = {run: iterates(app, film, run) for run in film.runs}
     runs, residuals = {run: f[0] for run, f in found.items()}, {run: f[2] for run, f in found.items()}
     reference = next(iter(found.values()))[1]
+    wrong = errors(film, runs, reference)
+    frame = draw_beam if film.beam else draw_block if film.shale else draw
     with tempfile.TemporaryDirectory() as d:
         folder = Path(d)
-        list(pool.map(partial(draw_block if film.shale else draw, folder, film, runs, reference, residuals), enumerate(film.shown()), chunksize=8))
+        list(pool.map(partial(frame, folder, film, runs, reference, wrong, residuals), enumerate(film.shown()), chunksize=16))
         # The last frame stays for two seconds. yuv420p and faststart: plays in every browser, before it is all there.
         subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-framerate", str(RATE), "-i", folder / "%04d.png",
                         "-vf", "tpad=stop_mode=clone:stop_duration=2", "-c:v", "libx264", "-preset", "slow", "-crf", "26",
