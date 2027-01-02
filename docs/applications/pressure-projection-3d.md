@@ -39,14 +39,14 @@ by the number of unknowns in double, once for each mean: `cfloat<16,5>` cannot c
 **Multigrid.** Each coarse cell stands for 2 × 2 × 2 fine ones. Residuals go down as sums, corrections come up as copies, and each grid gets one sweep of damped Jacobi on the way down and one on the way up. All of
 its matrices are small whole numbers, and in a box of 8, 16, 32, 64 or 128 cells per side each is *exact* in `posit<8,2>`. Only the vectors round.
 
-Iterations to 1e-8 in double, with the operations of the whole solve in millions:
+Iterations to 1e-8 in double, with the operations of the whole solve in millions, removing the constant included:
 
 | cells per side | unknowns | none | Jacobi | SSOR | IC(0) | multigrid |
 |---|---|---|---|---|---|---|
-| 8 | 512 | 40 (0.50 M) | 37 (0.48 M) | 21 (0.62 M) | 19 (**0.38 M**) | **15** (0.61 M) |
-| 16 | 4,096 | 82 (8.5 M) | 79 (8.5 M) | 42 (10.3 M) | 38 (**6.3 M**) | **19** (6.5 M) |
-| 32 | 32,768 | 169 (142 M) | 166 (145 M) | 82 (164 M) | 75 (101 M) | **23** (**65 M**) |
-| 64 | 262,144 | 348 (2,350 M) | 345 (2,420 M) | 164 (2,640 M) | 150 (1,640 M) | **28** (**637 M**) |
+| 8 | 512 | 40 (0.63 M) | 37 (0.60 M) | 21 (0.68 M) | 19 (**0.44 M**) | **15** (0.66 M) |
+| 16 | 4,096 | 82 (10.5 M) | 79 (10.4 M) | 42 (11.3 M) | 38 (7.2 M) | **19** (**7.0 M**) |
+| 32 | 32,768 | 169 (175 M) | 166 (177 M) | 82 (180 M) | 75 (116 M) | **23** (**69 M**) |
+| 64 | 262,144 | 348 (2,900 M) | 345 (2,970 M) | 164 (2,900 M) | 150 (1,870 M) | **28** (**681 M**) |
 
 - **Jacobi does nothing here.** The diagonal is 6 nearly everywhere, and dividing by a constant changes nothing.
 - **All but multigrid double their iterations when the cells halve.** Multigrid adds four or five.

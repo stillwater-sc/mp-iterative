@@ -15,6 +15,7 @@
 #include <sw/mp_iterative/benchmark/application_solver.hpp>
 #include <sw/mp_iterative/benchmark/cost_model.hpp>
 #include <sw/mp_iterative/benchmark/counting_scalar.hpp>
+#include <sw/mp_iterative/benchmark/spd_solvers.hpp>
 
 namespace {
 
@@ -88,6 +89,23 @@ void check_both(const application_problem& p, krylov_method m, int param = 0, in
     check_method<counting_accumulator>(p, m, param, pc, k, d);
 }
 
+template <typename Accumulator>
+void check_mean_removal() {
+    const bool exact = !std::is_void_v<Accumulator>;
+    auto p = model_problem();
+    p.nullspace = {{0, p.n()}};
+    const detail::mean_remover<counted, Accumulator> remove(p);
+    mtl::vec::dense_vector<counted> v(p.n(), counted(2));
+    tally() = {};
+    remove(v);
+    const auto is = tally(), model = mean_removal_cost(static_cast<double>(p.n()), exact);
+    const std::string name = exact ? "mean removal exact " : "mean removal naive ";
+    compare(name + "add", model.add, is.add, 0);
+    compare(name + "mul", model.mul, is.mul, 0);
+    compare(name + "accumulated products", model.acc_mac, is.acc_mac, 0);
+    compare(name + "round-outs", model.acc_round, is.acc_round, 0);
+}
+
 } // namespace
 
 int main() {
@@ -106,6 +124,8 @@ int main() {
     check_both(p, krylov_method::bicgstab_ell, 2, 1, 3);
     check_both(p, krylov_method::bicgstab_ell, 4, 1, 2);
     check_both(p, krylov_method::idr_s, 4, 5, 10);          // whole cycles of s + 1
+    check_mean_removal<void>();
+    check_mean_removal<counting_accumulator>();
     for (const auto pc : {precond::jacobi, precond::ic0, precond::ilu0, precond::block_jacobi, precond::ssor})
         check_both(p, krylov_method::cg, 0, 3, 5, pc);
     for (const auto m : {krylov_method::gmres_right, krylov_method::fgmres})

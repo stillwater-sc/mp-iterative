@@ -271,8 +271,9 @@ void study_precond(const projection_params& s, solve_options o) {
     for (const std::size_t m : {8, 16, 32, 64}) {
         const setup c{projection_case(m, s), true};
         const auto& p = c.box.problem;
-        const auto row = [&](const char* name, const solve_options& with, const op_counts& each) {
+        const auto row = [&](const char* name, const solve_options& with, op_counts each) {
             const auto r = solve(p, with);
+            if (with.mean_free) each += 2.0 * mean_removal_cost(static_cast<double>(p.n()), false);   // from Ap and from M^-1 r
             std::printf("%zu,%zu,%s,%s,%.3g,%.3f\n", m, p.n(), name, iterations(r).c_str(), r.iterations * each.total(), r.seconds);
             std::fflush(stdout);
         };
