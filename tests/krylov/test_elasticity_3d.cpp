@@ -120,14 +120,15 @@ void preconditioners() {
     auto o = with(precond::ic0);
     o.own_precond = make_ic0(factor_ic0(p.A, false), "posit<8,2>", "double");
     check(count(o) <= ic0 * 1.1 + 1, "IC(0) stored in 8 bits");
-    // At 0.45 the factor survives only with the entries that are zero but for rounding.
-    const auto stiff = elasticity_3d(4, 0.45);
+    // At 0.43 the factor survives only with the entries that are zero but for rounding.
+    // In float the count would depend on whether the compiler fuses multiply and add.
+    const auto stiff = elasticity_3d(4, 0.43);
     auto rounded = with(precond::ic0);
     const auto in_double = solve(stiff, rounded);
-    rounded.own_precond = make_rounded(stiff, precond::ic0, "float");
-    const auto in_float = solve(stiff, rounded);
-    check(in_double.error_code == 0 && in_double.residual < 2e-8 && in_float.error_code == 0 && in_float.residual < 2e-8, "IC(0) at a Poisson's ratio of 0.45");
-    check(in_float.iterations <= in_double.iterations * 1.1 + 1, "rounding keeps the pattern of IC(0)");
+    rounded.own_precond = make_rounded(stiff, precond::ic0, "posit<32,2>");
+    const auto in_posit = solve(stiff, rounded);
+    check(in_double.error_code == 0 && in_double.residual < 2e-8 && in_posit.error_code == 0 && in_posit.residual < 2e-8, "IC(0) at a Poisson's ratio of 0.43");
+    check(in_posit.iterations <= in_double.iterations * 1.1 + 1, "rounding keeps the pattern of IC(0)");
     assembly large(3, 3);
     for (std::size_t i = 0; i < 3; ++i) large.add(i, i, 1e100);
     const application_problem q{"large", large, {1, 1, 1}, krylov_method::cg};
