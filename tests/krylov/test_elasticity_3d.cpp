@@ -107,6 +107,7 @@ void preconditioners() {
     const int none = count(with(precond::none)), jacobi = count(with(precond::jacobi)), block = count(with(precond::block_jacobi)), ssor = count(with(precond::ssor)),
               ic0 = count(with(precond::ic0));
     std::printf("iterations: none %d, jacobi %d, block %d, ssor %d, ic0 %d\n", none, jacobi, block, ssor, ic0);
+    check(none < 1000000, "CG without a preconditioner converges");
     check(none > jacobi && jacobi >= block && block > ssor && ssor > ic0, "each preconditioner is better than the one before");
 
     for (const auto pc : {precond::jacobi, precond::block_jacobi, precond::ssor, precond::ic0}) {
@@ -119,6 +120,12 @@ void preconditioners() {
     auto o = with(precond::ic0);
     o.own_precond = make_ic0(factor_ic0(p.A, false), "posit<8,2>", "double");
     check(count(o) <= ic0 * 1.1 + 1, "IC(0) stored in 8 bits");
+    // At 0.45 the factor survives only with the entries that are zero but for rounding.
+    const auto stiff = elasticity_3d(4, 0.45);
+    auto rounded = with(precond::ic0);
+    const int in_double = solve(stiff, rounded).iterations;
+    rounded.own_precond = make_rounded(stiff, precond::ic0, "float");
+    check(solve(stiff, rounded).iterations <= in_double * 1.1 + 1, "rounding keeps the pattern of IC(0)");
     assembly large(3, 3);
     for (std::size_t i = 0; i < 3; ++i) large.add(i, i, 1e100);
     const application_problem q{"large", large, {1, 1, 1}, krylov_method::cg};

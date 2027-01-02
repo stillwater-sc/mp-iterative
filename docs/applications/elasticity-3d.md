@@ -176,6 +176,8 @@ Rubber hardly changes its volume. Near a Poisson's ratio of 0.5 the matrix punis
 - **The mesh fails before the arithmetic does.** At 0.4999 the beam bends a quarter of what it should, in any precision. An exact solution of a bad discretization is no use; rubber needs other elements.
 - **IC(0) is best until it breaks.** At 0.46 and above a pivot goes negative, in double. That has nothing to do with rounding: an incomplete factor exists for certain only for
   special matrices, and a stiffness matrix is not one. The program says so and stops.
+- **Keep the zeros.** 28% of the 169,000 stored entries are zero but for rounding, 1e-17 or so. They look like waste. But IC(0) fills in only where $A$ has an entry, and
+  without those places it takes 65 iterations instead of 55 at 0.3, and breaks down from 0.40.
 - **`posit<48,2>` holds out to 0.49.** `takum<48>` just misses there, with 1.4e-8, and `cfloat<48,11>` does not reach 1e-8 even at 0.
 
 ## How few bits does the preconditioner need?
@@ -207,11 +209,11 @@ Residuals and updates in double, and around them CG wholly in the type, each tim
 | type | Jacobi | Jacobi, quire | IC(0) | IC(0), quire |
 |---|---|---|---|---|
 | `posit<16,2>`, `posit<20,2>`, `cfloat<24,8>` | fails | fails | fails | fails |
-| `posit<24,2>` | 395 | 292 | 182 | 185 |
-| `float` | 273 | n/a | 151 | n/a |
-| `posit<32,2>` | 256 | **179** | 124 | **119** |
-| `cfloat<40,8>` | 211 | 180 | 129 | 124 |
-| `posit<40,2>` | 212 | 209 | 125 | 124 |
+| `posit<24,2>` | 395 | 292 | 162 | 157 |
+| `float` | 273 | n/a | 114 | n/a |
+| `posit<32,2>` | 256 | **179** | **98** | 99 |
+| `cfloat<40,8>` | 211 | 180 | 121 | 120 |
+| `posit<40,2>` | 212 | 209 | 120 | 120 |
 
 - **Here the quire earns its keep**: with Jacobi it saves 30% of the iterations of `posit<32,2>` and 26% of those of `posit<24,2>`. The double residual outside takes care of the rounded matrix.
 - **With IC(0) it does not.** Half as many iterations leave half as much error to add up.
@@ -221,7 +223,7 @@ Residuals and updates in double, and around them CG wholly in the type, each tim
 
 - `posit<48,2>` finishes in 110 iterations against double's 109. `cfloat<48,11>`, equally wide, stalls at 9.6e-8.
 - CG in `posit<48,2>` with IC(0) held in 8 bits takes 56 iterations. The preconditioner then moves an eighth of the data it would in double.
-- CG in `posit<32,2>` with IC(0), inside double refinement, takes 124.
+- CG in `posit<32,2>` with IC(0), inside double refinement, takes 98.
 
 **Hardware candidate:** An 81-term exact dot-product unit, for the inner solves of a refinement with a cheap preconditioner. On its own it lowers the residual and not the error. See [hardware opportunities](hardware.md).
 
@@ -246,6 +248,7 @@ The application measures the speed of a type first and then sets the estimate ne
 | 2,646 | `posit<56,2>` | quire | 109 | 2.5 s | 2.4 s | 0.95 |
 | 2,646 | `takum<48>` | ordinary | 110 | 0.6 s | 0.8 s | 1.41 |
 | 18,252 | `posit<48,2>` | ordinary | 217 | 32 s | 36 s | 1.10 |
+| 18,252 | `posit<48,2>` | quire | 216 | 33 s | 31 s | 0.93 |
 
 **The quire is free in emulation now.** The first table was made with an older version of Universal, in which exact sums took about four times as long. Here they take as long as
 ordinary ones, so its last column is too high.

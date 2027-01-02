@@ -255,13 +255,14 @@ auto with_inner_type(const std::string& name, F f) {
     throw std::invalid_argument("unknown type: " + name);
 }
 
-/// The matrix without the entries that are zero but for the rounding of the
-/// assembly, 1e-17 or so, which are below the range of a 16-bit type.
+/// The matrix with a true zero where there is only the rounding of the assembly,
+/// 1e-17 or so, which is below the range of a 16-bit type. The entry itself stays:
+/// without its place in the pattern IC(0) is a worse one, and breaks down sooner.
 application_problem without_dust(application_problem p) {
     assembly A(p.n(), p.n());
     for (std::size_t i = 0; i < p.n(); ++i)
         for (const auto& [j, v] : p.A.row(i))
-            if (std::abs(v) > 1e-14 * std::sqrt(p.A.diagonal(i) * p.A.diagonal(j))) A.add(i, j, v);
+            A.add(i, j, std::abs(v) > 1e-14 * std::sqrt(p.A.diagonal(i) * p.A.diagonal(j)) ? v : 0.0);
     p.A = std::move(A);
     return p;
 }
@@ -278,6 +279,7 @@ void study_refine(application_problem p, solve_options o) {
         for (const std::string sums : {"naive", "quire"}) {
             if (!small && !has_accumulator(type, sums)) continue;
             auto q = without_dust(p);
+            const auto failed = [&](const char* why) { std::printf("\"%s\",%s,%s,,,%d,\n", type.c_str(), sums.c_str(), why, base); };
             refinement_outcome r;
             try {
                 r = refine_with(p, o.rtol, 5 * base, [&](const std::vector<double>& rhs, int k) -> solve_outcome {
@@ -291,7 +293,10 @@ void study_refine(application_problem p, solve_options o) {
                 });
                 });
             } catch (const std::invalid_argument&) {
-                std::printf("\"%s\",%s,out of range,,,%d,\n", type.c_str(), sums.c_str(), base);
+                failed("out of range");
+                continue;
+            } catch (const std::runtime_error&) { // of an incomplete factorization
+                failed("breaks down");
                 continue;
             }
             std::printf("\"%s\",%s,%s,%d,%d,%d,%.2e\n", type.c_str(), sums.c_str(), r.converged ? "yes" : "no", r.outer, r.inner, base, r.residual);
