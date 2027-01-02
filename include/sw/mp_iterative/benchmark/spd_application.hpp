@@ -234,10 +234,12 @@ inline std::vector<std::string> study_types(const std::string& only) {
 }
 
 /// Each pair of accumulators in each type that has them, as CSV on stdout.
-inline void study_accumulators(const application_problem& p, const solve_options& o, const std::string& only) {
+/// in(type) gives the options of a solve in that type.
+inline void study_accumulators(const application_problem& p, const std::function<solve_options(const std::string&)>& in, const std::string& only) {
     std::printf("type,matvec,dot,iterations,residual,floor_residual,seconds\n");
-    const int base = baseline_iterations(p, o);
-    for (const auto& type : study_types(only))
+    const int base = baseline_iterations(p, in("double"));
+    for (const auto& type : study_types(only)) {
+        const auto o = in(type);
         for (const char* matvec : {"naive", "fma", "quire"})
             for (const char* dot : {"naive", "fma", "quire"}) {
                 if (!has_accumulator(type, matvec) || !has_accumulator(type, dot)) continue;
@@ -246,6 +248,11 @@ inline void study_accumulators(const application_problem& p, const solve_options
                             r.seconds);
                 std::fflush(stdout);
             }
+    }
+}
+
+inline void study_accumulators(const application_problem& p, const solve_options& o, const std::string& only) {
+    study_accumulators(p, [&](const std::string&) { return o; }, only);
 }
 
 /// The run time of CG, estimated and measured, as CSV on stdout. The estimate

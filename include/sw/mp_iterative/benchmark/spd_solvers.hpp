@@ -123,7 +123,8 @@ public:
     void operator()(Vec& v) const {
         for (auto& [lo, ones, part] : ranges_) {
             for (std::size_t i = 0; i < part.size(); ++i) part(i) = v(lo + i);
-            const T mean = mtl::dot<Accumulator, T>(ones, part) / T(static_cast<double>(part.size()));
+            // Divided in double: a short type may not hold the length, which is above 65504 for 48^3 cells.
+            const T mean(static_cast<double>(mtl::dot<Accumulator, T>(ones, part)) / static_cast<double>(part.size()));
             for (std::size_t i = 0; i < part.size(); ++i) v(lo + i) = part(i) - mean;
         }
     }

@@ -2,6 +2,7 @@
 // it, the free constant, multigrid in few bits, and the steps of a flow.
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <iostream>
@@ -104,6 +105,18 @@ void constants() {
     check(refused([&] { solve(heat_sink_2d(8), with(true)); }), "no constant is free in a heat sink");
 }
 
+// More unknowns than the largest number of the type.
+void long_range() {
+    using half = sw::universal::cfloat<16, 5, std::uint16_t, true>;
+    const std::size_t n = 70000;
+    application_problem p{"constants", assembly(0, 0), {}, krylov_method::cg, 0, precond::none};
+    p.nullspace = {{0, n}};
+    mtl::vec::dense_vector<half> v(n);
+    for (std::size_t i = 0; i < n; ++i) v(i) = half(i % 2 ? 0.75 : -0.25);
+    benchmark::detail::mean_remover<half, sw::universal::quire<half>>{p}(v);
+    check(static_cast<double>(v(0)) == -0.5 && static_cast<double>(v(1)) == 0.5, "the mean of more values than the type can count");
+}
+
 void multigrid() {
     for (const double obstacle : {0.0, 0.2}) {
         const auto box = projection_case(16, {.obstacle = obstacle});
@@ -198,6 +211,7 @@ void steps() {
 int main() {
     boxes();
     constants();
+    long_range();
     multigrid();
     steps();
     if (g_failures) { std::cerr << g_failures << " check(s) failed\n"; return EXIT_FAILURE; }

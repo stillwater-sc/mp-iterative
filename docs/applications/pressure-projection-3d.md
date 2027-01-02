@@ -134,11 +134,12 @@ run and one of 2.5 times double's iterations.
 
 "n/a": Universal has no exact accumulator for that type. [Number formats](number-formats.md) compares the families.
 
-**These runs kept the constant.** With it removed the iterations to 1e-8 are the same, but the lowest residual is a property of the type again, and not of when the drift began:
+**These runs kept the constant.** With it removed the iterations to 1e-8 are the same, but the lowest residual is a property of the type again, and not of when the drift began. These are from the application, which makes the longer
+run only for types that reached 1e-8. The prototype above makes it for all, and that is why `float` and `posit<32,2>` differ there:
 
 | type | kept | kept, quire | removed | removed, quire |
 |---|---|---|---|---|
-| `float` | 1.7e-3 | n/a | 8.6e-6 | n/a |
+| `float` | 1.7e-3 | not run | 8.6e-6 | not run |
 | `posit<32,2>` | 2.8e-2 | 5.5e-8 | 1.6e-7 | 5.5e-8 |
 | `cfloat<40,8>` | 8.2e-9 | 7.9e-9 | 8.1e-9 | 7.9e-9 |
 | `posit<40,2>` | 8.9e-9 | 8.3e-9 | 2.4e-9 | 2.4e-9 |

@@ -217,6 +217,11 @@ void study_steps(const setup& c, solve_options o, double loose, const std::vecto
         }
         return out;
     };
+    const auto all = [](const smoke_plume& plume) {
+        std::vector<double> u;
+        for (const auto& part : plume.velocity()) u.insert(u.end(), part.begin(), part.end());
+        return u;
+    };
     const auto exact = flow("double", 1e-12, "cold", o.max_iterations);
     if (exact.above > 0) throw std::runtime_error("double did not converge in every step: raise --max-iterations");
     auto types = low_solve_types;
@@ -229,7 +234,7 @@ void study_steps(const setup& c, solve_options o, double loose, const std::vecto
                 const auto r = flow(type, rtol, start, limit);
                 std::printf("\"%s\",%.0e,%s,", type.c_str(), rtol, start);
                 if (r.steps < 100) std::printf("diverges in step %d,,,,\n", r.steps);
-                else std::printf("%.1f,%d,%.2e,%.2e,%.2e\n", r.iterations / 100.0, r.above, r.worst, distance(r.plume.velocity()[2], exact.plume.velocity()[2]),
+                else std::printf("%.1f,%d,%.2e,%.2e,%.2e\n", r.iterations / 100.0, r.above, r.worst, distance(all(r.plume), all(exact.plume)),
                                  distance(r.plume.smoke(), exact.plume.smoke()));
                 std::fflush(stdout);
             }
@@ -386,7 +391,7 @@ int main(int argc, char* argv[]) try {
     if (study == "drift") return study_drift(c, o, only), 0;
     if (study == "steps") return study_steps(c, o, loose, cl.text("--rtol").empty() ? std::vector<double>{1e-2, 1e-3, 1e-6, 1e-9} : std::vector{o.rtol}, only), 0;
     if (study == "types") return study_number_types(c, o, only), 0;
-    if (study == "accumulators") return study_accumulators(p, c.in(o, type), only), 0;
+    if (study == "accumulators") return study_accumulators(p, [&](const std::string& t) { return c.in(o, t); }, only), 0;
     if (study == "bits") return study_bits(c, o), 0;
     if (study == "refine") return study_refine(c, o, loose), 0;
 
